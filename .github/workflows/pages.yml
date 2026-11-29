@@ -1,9 +1,9 @@
 name: Pages
 
-# Builds SolidCraft 3000 on the latest public SolidCraft release and publishes it to this repository's Pages.
-# Daily: when tangency-labs/solidcraft has a newer release than the live site, the SolidCraft 3000 commits (from the
-# release/branch merge-base to raykholo/solidcraft's sc3000 tip) are cherry-picked onto that release, built and deployed. If they no longer apply,
-# the live site stays as it is, the run fails red, and ONE issue here says so (refreshed, not duplicated, while it lasts).
+# Builds SolidCraft 3000 on the latest public SolidCraft release and publishes it to Pages.
+# Daily: cherry-pick sc3000's release/branch merge-base..tip onto the newest release.
+# On conflict, sc3000 falls back to the live tag and keeps building; one issue tracks the needed rebase.
+# Other branches, or a failed/unavailable fallback, fail red. A clean latest-release apply closes the issue.
 on:
   push:
     branches: [main]
@@ -68,6 +68,7 @@ jobs:
           [ -n "$tag" ] || { echo "::error::every recent SolidCraft release is held"; exit 1; }
           live=$(curl -fsSL "https://raykholo.github.io/solidcraft3000/sc3000-release.txt" 2>/dev/null || true)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "live=$live" >> "$GITHUB_OUTPUT"
           echo "latest $tag, live ${live:-none}"
           if [ "$live" = "$tag" ] && [ "${{ github.event_name }}" = schedule ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -81,32 +82,63 @@ jobs:
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
       - name: Apply SolidCraft 3000 to the release
+        id: apply
         if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
+          LIVE: ${{ steps.release.outputs.live }}
           BRANCH: ${{ inputs.branch || 'sc3000' }}
         run: |
           git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-sc3000}"
           branch_tip=$(git rev-parse FETCH_HEAD)
+          built_tag=$TAG
+          fallback=false
+          failed=false
           base=$(git merge-base "$TAG" "$branch_tip")
-          git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com cherry-pick "$base..$branch_tip" || {
+          if ! git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com cherry-pick "$base..$branch_tip"; then
             git cherry-pick --abort || true
-            # One issue for the whole outage: refresh the open one if there is one, else open it.
-            run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            body="The sc3000 commit range $base..$branch_tip no longer cherry-picks cleanly onto SolidCraft $TAG; the live site stays on its previous release until the sc3000 branch is rebased. Run: $run"
-            open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCraft 3000 does not apply\" in:title" --json number -q '.[0].number')
-            if [ "$BRANCH" != sc3000 ] || [ "${{ github.event_name }}" = pull_request ]; then
-              echo "trying $BRANCH from ${{ github.event_name }}: no issue"
-            elif [ -n "$open" ]; then
-              gh issue edit "$open" -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" || true
-              gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "Still failing, now on $TAG. $body" || true
-            else
-              gh issue create -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" --body "$body" || true
+            failed=true
+            if [ "$BRANCH" = sc3000 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$TAG" ]; then
+              if git fetch origin "refs/tags/$LIVE:refs/tags/$LIVE" &&
+                 git checkout --detach "refs/tags/$LIVE" &&
+                 base=$(git merge-base "refs/tags/$LIVE" "$branch_tip") &&
+                 git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com cherry-pick "$base..$branch_tip"; then
+                built_tag=$LIVE
+                fallback=true
+                failed=false
+                echo "::warning::SolidCraft 3000 does not apply to $TAG; building on live release $LIVE"
+              else
+                git cherry-pick --abort || true
+              fi
             fi
+            # One issue for the whole outage, including successful fallback builds.
+            if [ "$BRANCH" = sc3000 ] && [ "${{ github.event_name }}" != pull_request ]; then
+              run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              body="The site keeps building on ${LIVE:-its previous release} until sc3000 is rebased onto $TAG. Run: $run"
+              if [ "$failed" = true ]; then
+                body="$body This run could not build the fallback either; the deployed site remains unchanged."
+              fi
+              open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCraft 3000 does not apply\" in:title" --json number -q '.[0].number')
+              if [ -n "$open" ]; then
+                gh issue edit "$open" -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" --body "$body" || true
+                gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "Still needs a rebase onto $TAG. $body" || true
+              else
+                gh issue create -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" --body "$body" || true
+              fi
+            fi
+          elif [ "$BRANCH" = sc3000 ] && [ "${{ github.event_name }}" != pull_request ]; then
+            open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCraft 3000 does not apply\" in:title" --json number -q '.[0].number')
+            if [ -n "$open" ]; then
+              gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "sc3000 now applies cleanly to SolidCraft $TAG." || true
+            fi
+          fi
+          if [ "$failed" = true ]; then
             echo "::error title=SolidCraft 3000 does not apply to $TAG::rebase raykholo/solidcraft's sc3000 branch onto $TAG"
             exit 1
-          }
+          fi
+          echo "tag=$built_tag" >> "$GITHUB_OUTPUT"
+          echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@1.99.1
         if: steps.release.outputs.skip != 'true'
         with:
@@ -145,7 +177,7 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         run: |
           bash packaging/sc3000-note.sh dist/web/index.html
-          printf '%s' "${{ steps.release.outputs.tag }}" > dist/web/sc3000-release.txt
+          printf '%s' "${{ steps.apply.outputs.tag }}" > dist/web/sc3000-release.txt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.release.outputs.skip != 'true'
         with:
