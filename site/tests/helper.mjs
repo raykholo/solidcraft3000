@@ -100,10 +100,15 @@ async function session(locale) {
     await call('ui.key', { key: 'Escape' });
     await page.clock.install();
     faked = true;
+    // Only one parody holds the screen at a time, and Cumulo and the update wait for the others: the phone
+    // joke, the save nag (the design is unsaved, so it returns every 15 s of use), a SolidCredits note, the
+    // session-expired page and the recovery report. Dismiss them as a user would while time runs.
+    const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_credits:note:ok',
+      'sc3000_account:expired:not_now', 'sc3000_account:recovery:close'];
     const advance = async (until, seconds) => {
       for (let s = 0; s < seconds; s++) {
         await page.clock.fastForward(1000);
-        if (await shown('sc3000_phone:skip')) await click('sc3000_phone:skip');
+        for (const other of others) if (await shown(other)) await click(other);
         if (s % 10 === 9 && await shown(until)) return true;
       }
       return shown(until);
