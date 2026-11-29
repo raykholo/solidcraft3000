@@ -103,6 +103,7 @@ async function session(locale) {
     const advance = async (until, seconds) => {
       for (let s = 0; s < seconds; s++) {
         await page.clock.fastForward(1000);
+        if (await shown('sc3000_phone:skip')) await click('sc3000_phone:skip');
         if (s % 10 === 9 && await shown(until)) return true;
       }
       return shown(until);
