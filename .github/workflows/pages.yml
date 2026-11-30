@@ -75,6 +75,19 @@ jobs:
           elif [ "$live" = "$tag" ] && [ "${{ inputs.force }}" != true ] && [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+      # The hosted runner has about 20 GB free on /, and the ci-profile test build plus the release wasm build of
+      # SolidCraft outgrew it on 0.52.0: the runner was lost after two hours ("lost communication with the
+      # server"), which is what a full disk or a starved machine looks like. So: drop the preinstalled SDKs
+      # SolidCraft doesn't use, put target/ on /mnt (about 70 GB), and log memory and disk once a minute.
+      - name: Make room on the runner
+        if: steps.release.outputs.skip != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo mkdir -p /mnt/target && sudo chown "$USER" /mnt/target
+          ( while sleep 60; do
+              echo "[room $(date -u +%H:%M)] $(free -m | awk '/^Mem/{printf "mem %d MB used, %d MB free", $3, $7} /^Swap/{printf "; swap %d MB used", $3}'); / $(df -h / | awk 'NR==2{print $4}') free, /mnt $(df -h /mnt | awk 'NR==2{print $4}') free"
+            done ) &
+          df -h / /mnt
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.release.outputs.skip != 'true'
         with:
@@ -143,6 +156,9 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         with:
           targets: wasm32-unknown-unknown
+      - name: Put target/ on /mnt
+        if: steps.release.outputs.skip != 'true'
+        run: ln -sfn /mnt/target target
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.release.outputs.skip != 'true'
       - name: Test SolidCraft 3000 with the feature enabled
@@ -172,7 +188,14 @@ jobs:
       - name: Build the web app with SolidCraft 3000 on
         if: steps.release.outputs.skip != 'true'
         working-directory: apps/solidcraft-web
-        run: trunk build --release --features sc3000 --public-url ./
+        # Less at once: two rustc jobs, and no line tables (they are for crash reports' file:line, which this
+        # parody site doesn't send anywhere). Both cut the thin-LTO link's peak memory.
+        env:
+          CARGO_BUILD_JOBS: "2"
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+        run: |
+          df -h / /mnt
+          trunk build --release --features sc3000 --public-url ./
       - name: Add the parody note
         if: steps.release.outputs.skip != 'true'
         run: |
