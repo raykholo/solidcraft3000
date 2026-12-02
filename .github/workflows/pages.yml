@@ -172,7 +172,14 @@ jobs:
       - name: Build the web app with SolidCraft 3000 on
         if: steps.release.outputs.skip != 'true'
         working-directory: apps/solidcraft-web
-        run: trunk build --release --features sc3000 --public-url ./
+        env:
+          # Bound compiler and Binaryen worker pools on the shared-memory runner.
+          CARGO_BUILD_JOBS: "2"
+          BINARYEN_CORES: "2"
+        run: |
+          free -h
+          df -h . /mnt
+          /usr/bin/time -v trunk build --release --features sc3000 --public-url ./
       - name: Add the parody note
         if: steps.release.outputs.skip != 'true'
         run: |
