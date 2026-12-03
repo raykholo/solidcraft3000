@@ -1,6 +1,6 @@
 // SolidCraft 3000's Cumulo and insistent updates in the browser (EN and DE): Cumulo's tips and every level of the
 // update notice show, Later always closes it, Update now installs nothing, the design is untouched and nothing
-// leaves the page. Jump over idle time on Playwright's fake clock; run only short spans of rendering frames.
+// leaves the page. Advance the fake clock in one-second ticks with short rendering spans after each jump.
 // npm run helper -- http://127.0.0.1:8765/ /absolute/path/to/evidence
 // Drives the app through its control API. Every network API is blocked and counted, as in account.mjs.
 import { chromium } from '@playwright/test';
@@ -55,12 +55,14 @@ async function session(locale) {
     await page.waitForTimeout(500);
     await page.evaluate(() => window.__arm());
     let faked = false;
-    // runFor executes every animation frame, which is costly with SwiftShader. Jump over idle time,
-    // then render a frame so the canvas and its control handles reflect the new state.
+    // runFor executes every animation frame, which is costly with SwiftShader. Jump over most of
+    // each tick, then allow three frames: one to observe elapsed time, and subsequent frames to
+    // process UI input and publish the resulting control handles. A jump alone can leave them stale.
     const pause = async ms => {
       if (!faked) return page.waitForTimeout(ms);
-      await page.clock.fastForward(ms);
-      await page.clock.runFor(16);
+      const rendering = Math.min(ms, 48);
+      if (ms > rendering) await page.clock.fastForward(ms - rendering);
+      await page.clock.runFor(rendering);
     };
     const call = async (method, params) => {
       const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
@@ -124,10 +126,11 @@ async function session(locale) {
     const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_credits:note:ok',
       'sc3000_account:expired:not_now', 'sc3000_account:recovery:close'];
     const advance = async (until, seconds) => {
-      // Notices stay open until dismissed. Check at most ten seconds apart (the old target polling
-      // interval), rather than drawing and querying all five blockers once per simulated second.
-      for (let s = 0; s < seconds; s += 10) {
-        await page.clock.fastForward(Math.min(10, seconds - s) * 1000);
+      // Keep the one-second cadence of the passing helper/account tests. egui observes time on
+      // frames, so ten-second jumps can skip useful timer ticks even when a notice stays open.
+      // Render only the end of each second instead of all sixty frames, then inspect fresh handles.
+      for (let s = 0; s < seconds; s++) {
+        await pause(1000);
         for (const other of others) if (await shown(other)) await click(other);
         if (await shown(until)) return true;
       }
