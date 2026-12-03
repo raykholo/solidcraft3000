@@ -1,12 +1,13 @@
 // SolidCraft 3000's Cumulo and insistent updates in the browser (EN and DE): Cumulo's tips and every level of the
 // update notice show, Later always closes it, Update now installs nothing, the design is untouched and nothing
-// leaves the page. Time is Playwright's fake clock: each fastForward(1000) is one frame and one second of use.
+// leaves the page. Jump over idle time on Playwright's fake clock; run only short spans of rendering frames.
 // npm run helper -- http://127.0.0.1:8765/ /absolute/path/to/evidence
 // Drives the app through its control API. Every network API is blocked and counted, as in account.mjs.
 import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { performance } from 'node:perf_hooks';
 
 const [url, directory] = process.argv.slice(2);
 assert(url && directory, 'Pass the app URL and an evidence directory');
@@ -54,7 +55,13 @@ async function session(locale) {
     await page.waitForTimeout(500);
     await page.evaluate(() => window.__arm());
     let faked = false;
-    const pause = ms => (faked ? page.clock.runFor(ms) : page.waitForTimeout(ms));
+    // runFor executes every animation frame, which is costly with SwiftShader. Jump over idle time,
+    // then render a frame so the canvas and its control handles reflect the new state.
+    const pause = async ms => {
+      if (!faked) return page.waitForTimeout(ms);
+      await page.clock.fastForward(ms);
+      await page.clock.runFor(16);
+    };
     const call = async (method, params) => {
       const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
       if (reply.error) throw new Error(`${method}: ${reply.error}`);
@@ -62,10 +69,6 @@ async function session(locale) {
     };
     const run = (command, params) => call('engine.execute', { command, params });
     const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
-    const waitFor = async (handle, tries = 20) => {
-      for (let i = 0; i < tries; i++) { if (await shown(handle)) return true; await pause(500); }
-      return false;
-    };
     const click = async handle => {
       const point = await call('ui.at', { handle });
       const [x, y] = Array.isArray(point) ? point : JSON.parse(point);
@@ -79,19 +82,34 @@ async function session(locale) {
       return ((typeof design === 'string' ? JSON.parse(design) : design).bodies || []).map(b => b.name);
     };
     // On the fake clock the page draws a frame only as the clock moves, and Cumulo keeps asking for frames
-    // while it floats: run the clock in small steps until the screenshot is taken.
-    const shot = async name => {
+    // while it floats: pump one frame at a time, with a bounded screenshot timeout.
+    const shot = async name => timed(name, async () => {
       const path = resolve(directory, `helper-${locale}-${name}.png`);
       if (!faked) await page.screenshot({ path });
       else {
         let taken = false;
-        const taking = page.screenshot({ path }).finally(() => { taken = true; });
-        while (!taken) await page.clock.runFor(50);
+        // Handle rejection immediately while pumping, and rethrow it after the pump stops.
+        let failure;
+        const taking = page.screenshot({ path, timeout: 30000 }).then(
+          () => { taken = true; },
+          error => { failure = error; taken = true; },
+        );
+        while (!taken) await page.clock.runFor(16);
         await taking;
+        if (failure) throw failure;
       }
       steps.push(name);
+    });
+    // Diagnostics go to stderr so stdout and the evidence files retain their JSON shape.
+    const timed = async (name, f) => {
+      const start = performance.now();
+      try { return await f(); }
+      finally { console.error(`[helper ${locale}] ${name}: ${((performance.now() - start) / 1000).toFixed(2)} s elapsed`); }
     };
-    const step = async (name, f) => { try { await f(); } catch (error) { steps.push(`${name} FAILED: ${error.message}`); } };
+    const step = async (name, f) => {
+      try { await timed(name, f); }
+      catch (error) { steps.push(`${name} FAILED: ${error.message}`); }
+    };
 
     await call('ui.click', { x: 800, y: 720 });
     await pause(1500);
@@ -106,10 +124,12 @@ async function session(locale) {
     const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_credits:note:ok',
       'sc3000_account:expired:not_now', 'sc3000_account:recovery:close'];
     const advance = async (until, seconds) => {
-      for (let s = 0; s < seconds; s++) {
-        await page.clock.fastForward(1000);
+      // Notices stay open until dismissed. Check at most ten seconds apart (the old target polling
+      // interval), rather than drawing and querying all five blockers once per simulated second.
+      for (let s = 0; s < seconds; s += 10) {
+        await page.clock.fastForward(Math.min(10, seconds - s) * 1000);
         for (const other of others) if (await shown(other)) await click(other);
-        if (s % 10 === 9 && await shown(until)) return true;
+        if (await shown(until)) return true;
       }
       return shown(until);
     };
@@ -134,10 +154,12 @@ async function session(locale) {
     });
     await step('every level of the update', async () => {
       for (let level = 1; level <= 5; level++) {
-        assert(await advance('sc3000_updates:later', 320), `update notice ${level} came`);
-        await shot(`4-update-level-${level}`);
-        await click('sc3000_updates:later');
-        assert(!(await shown('sc3000_updates:later')), `Later closed level ${level}`);
+        await timed(`update level ${level}`, async () => {
+          assert(await advance('sc3000_updates:later', 320), `update notice ${level} came`);
+          await shot(`4-update-level-${level}`);
+          await click('sc3000_updates:later');
+          assert(!(await shown('sc3000_updates:later')), `Later closed level ${level}`);
+        });
       }
     });
     await step('update now', async () => {
