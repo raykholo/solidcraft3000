@@ -71,6 +71,9 @@ async function session(locale) {
     };
     const run = (command, params) => call('engine.execute', { command, params });
     const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    // One round trip for many handles: an array of booleans, in the same order as the handles.
+    const visible = handles => page.evaluate(hs => Promise.all(hs.map(h =>
+      window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false))), handles);
     const click = async handle => {
       const point = await call('ui.at', { handle });
       const [x, y] = Array.isArray(point) ? point : JSON.parse(point);
@@ -128,11 +131,16 @@ async function session(locale) {
     const advance = async (until, seconds) => {
       // Keep the one-second cadence of the passing helper/account tests. egui observes time on
       // frames, so ten-second jumps can skip useful timer ticks even when a notice stays open.
-      // Render only the end of each second instead of all sixty frames, then inspect fresh handles.
+      // Render only the end of each second instead of all sixty frames, then inspect fresh handles:
+      // one combined handle check per simulated second.
       for (let s = 0; s < seconds; s++) {
         await pause(1000);
-        for (const other of others) if (await shown(other)) await click(other);
-        if (await shown(until)) return true;
+        const seen = await visible([...others, until]);
+        let clicked = false;
+        for (let i = 0; i < others.length; i++) {
+          if (seen[i]) { await click(others[i]); clicked = true; }
+        }
+        if (seen[others.length] && !clicked) return true;
       }
       return shown(until);
     };
