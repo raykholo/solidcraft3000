@@ -71,6 +71,11 @@ async function session(locale) {
       for (let i = 0; i < tries; i++) { if (await shown(handle)) return true; await pause(500); }
       return false;
     };
+    // Only one parody holds the screen at a time: send the others away as a user would.
+    const others = ['sc3000_phone:skip', 'sc3000_credits:note:ok', 'sc3000_updates:later', 'sc3000_helper:not_now'];
+    const dismissOthers = async () => {
+      for (const other of others) if (await shown(other)) await click(other).catch(() => {});
+    };
     const click = async handle => {
       const point = await call('ui.at', { handle });
       const [x, y] = Array.isArray(point) ? point : JSON.parse(point);
@@ -112,7 +117,13 @@ async function session(locale) {
       await call('engine.execute', { command: 'file.new', params: { name: de ? 'Halterung' : 'Bracket' } });
       await call('engine.execute', { command: 'solid.sphere', params: { body_name: 'Ball', radius: 10, center: [0, 0, 10] } });
       await call('ui.key', { key: 'Escape' });
-      assert(await waitFor('sc3000_account:nag:save', 50), 'the back-up note appeared within 25 s');
+      let appeared = false;
+      for (let i = 0; i < 50; i++) {
+        await dismissOthers();
+        if (await shown('sc3000_account:nag:save')) { appeared = true; break; }
+        await pause(500);
+      }
+      assert(appeared, 'the back-up note appeared within 25 s');
       await shot('3-backup-note');
       await click('sc3000_account:nag:dismiss');
     });
@@ -131,10 +142,8 @@ async function session(locale) {
           await page.clock.fastForward(1000);
           if (s % 30 === 29 && await shown(until)) return true;
           if (await shown('sc3000_account:nag:dismiss')) await call('ui.key', { key: 'Escape' }).catch(() => {});
-          // Cumulo and the update notice (later builds) come by in this much time: send them away.
-          for (const away of ['sc3000_updates:later', 'sc3000_helper:not_now']) {
-            if (await shown(away)) await click(away).catch(() => {});
-          }
+          // The phone joke, a SolidCredits note, Cumulo and the update notice come by in this much time: send them away.
+          await dismissOthers();
         }
         return shown(until);
       };
