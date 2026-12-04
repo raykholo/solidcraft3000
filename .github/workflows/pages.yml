@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip: ${{ steps.release.outputs.skip }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - name: Find the latest SolidCraft release and the live site's
         id: release
