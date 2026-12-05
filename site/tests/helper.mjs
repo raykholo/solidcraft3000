@@ -127,7 +127,8 @@ async function session(locale) {
     // joke, the save nag (the design is unsaved, so it returns every 15 s of use), a SolidCredits note, the
     // session-expired page and the recovery report. Dismiss them as a user would while time runs.
     const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_credits:note:ok',
-      'sc3000_account:expired:not_now', 'sc3000_account:recovery:close'];
+      'sc3000_account:expired:not_now', 'sc3000_account:recovery:close',
+      'sc3000_buy:continue', 'sc3000_helploop:close', 'sc3000_agent:keep', 'sc3000_agent:later'];
     const advance = async (until, seconds) => {
       // Keep the one-second cadence of the passing helper/account tests. egui observes time on
       // frames, so ten-second jumps can skip useful timer ticks even when a notice stays open.
