@@ -106,6 +106,10 @@ async function session(locale) {
     await pause(1500);
     await step('extrude', async () => {
       await run('file.new', { name: de ? 'Halterung' : 'Bracket' });
+      // The phone joke comes once, about 3 s after the first design opens, and can land on top of a SolidCredits
+      // note. Answer it first, as a user would: Skip keeps it away for 3 minutes, longer than this check runs.
+      for (let i = 0; i < 20 && !(await shown('sc3000_phone:skip')); i++) await pause(500);
+      if (await shown('sc3000_phone:skip')) await click('sc3000_phone:skip');
       await run('sketch.create', { plane: 'XY', name: 'Base' });
       await run('sketch.rectangle.two_point', { p0: [0, 0], p1: [40, 20] });
       await run('sketch.finish', {});
