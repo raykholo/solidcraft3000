@@ -7,7 +7,8 @@
     "support": "node support.mjs",
     "account": "node account.mjs",
     "credits": "node credits.mjs",
-    "helper": "node helper.mjs"
+    "helper": "node helper.mjs",
+    "round5": "node round5.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",

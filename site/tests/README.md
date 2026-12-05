@@ -21,3 +21,5 @@ fails unless all of them are zero and the page loaded nothing from outside its o
 (https://discord.gg/FtU4NQNVDH) and nothing else. It drives the app through
 its control API, so it needs no OCR. Screenshots and `support-audit.json` go to the evidence directory; the workflow
 uploads them as the `support-evidence` artifact.
+
+`round5.mjs` (`npm run round5 -- URL EVIDENCE_DIR`) checks the Free Edition watermark, opening paywall, help loop and local agent in English and German, with screenshots and a network audit.
