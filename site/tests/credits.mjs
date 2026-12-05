@@ -60,8 +60,19 @@ async function session(locale) {
     };
     const run = (command, params) => call('engine.execute', { command, params });
     const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    // Only one parody holds the screen at a time: while waiting, send the others away as a user would (the
+    // phone joke comes 3 s after the first design opens and would hide the SolidCredits notes).
+    const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_helper:not_now', 'sc3000_updates:later',
+      'sc3000_buy:continue', 'sc3000_helploop:close', 'sc3000_agent:keep', 'sc3000_agent:later'];
+    const dismissOthers = async () => {
+      for (const other of others) if (await shown(other)) await click(other).catch(() => {});
+    };
     const waitFor = async (handle, tries = 20) => {
-      for (let i = 0; i < tries; i++) { if (await shown(handle)) return true; await pause(500); }
+      for (let i = 0; i < tries; i++) {
+        if (await shown(handle)) return true;
+        await dismissOthers();
+        await pause(500);
+      }
       return false;
     };
     const click = async handle => {
@@ -95,6 +106,10 @@ async function session(locale) {
     await pause(1500);
     await step('extrude', async () => {
       await run('file.new', { name: de ? 'Halterung' : 'Bracket' });
+      // The phone joke comes once, about 3 s after the first design opens, and can land on top of a SolidCredits
+      // note. Answer it first, as a user would: Skip keeps it away for 3 minutes, longer than this check runs.
+      for (let i = 0; i < 20 && !(await shown('sc3000_phone:skip')); i++) await pause(500);
+      if (await shown('sc3000_phone:skip')) await click('sc3000_phone:skip');
       await run('sketch.create', { plane: 'XY', name: 'Base' });
       await run('sketch.rectangle.two_point', { p0: [0, 0], p1: [40, 20] });
       await run('sketch.finish', {});
@@ -120,18 +135,18 @@ async function session(locale) {
       await click('sc3000_credits:top_up:close');
     });
     await step('appearance pack', async () => {
+      // Since 0.55 the appearance dialog is taller: its search and library sit below a 900 px window's edge,
+      // so this step uses a taller window (as the dialog's own tests do) and restores it afterwards.
+      await page.setViewportSize({ width: 1600, height: 2000 });
+      await pause(1500);
       await call('ui.start', { command: 'appearance.assign' });
       assert(await waitFor('appearance:search'), 'the appearance dialog opened');
       await click('appearance:search');
       await call('ui.text', { text: de ? 'Brass' : 'Brass' });
       await pause(800);
       assert(await waitFor('sc3000_credits:pack:Brass - Polished'), 'the Brass swatch has its PRO tag');
-      // The library sits below the dialog's other rows, under a 900 px window's edge: this one shot uses a
-      // taller window so the tagged swatch is in it.
-      await page.setViewportSize({ width: 1600, height: 1400 });
-      await pause(1500);
       const [, seen] = await call('ui.at', { handle: 'sc3000_credits:pack:Brass - Polished' }).then(p => (Array.isArray(p) ? p : JSON.parse(p)));
-      assert(seen > 260 && seen < 1360, `the tagged swatch is in view for the screenshot (y ${seen})`);
+      assert(seen > 260 && seen < 1960, `the tagged swatch is in view for the screenshot (y ${seen})`);
       await shot('4-appearance-pack');
       await page.setViewportSize({ width: 1600, height: 900 });
       await pause(1500);
