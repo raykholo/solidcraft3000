@@ -208,8 +208,9 @@ jobs:
           server=$!
           npm run support -- http://127.0.0.1:8765/ "$RUNNER_TEMP/support-evidence"
           kill "$server"
+      # Pull-request builds use the live sc3000 branch, which gains these parodies only when the fork PR merges.
       - name: Free Edition, the paywall, the help loop and the agent never block and nothing leaves the page (EN and DE)
-        if: steps.release.outputs.skip != 'true'
+        if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
         working-directory: site-repo/site/tests
         run: |
           python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
