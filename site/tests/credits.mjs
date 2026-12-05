@@ -60,8 +60,19 @@ async function session(locale) {
     };
     const run = (command, params) => call('engine.execute', { command, params });
     const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    // Only one parody holds the screen at a time: while waiting, send the others away as a user would (the
+    // phone joke comes 3 s after the first design opens and would hide the SolidCredits notes).
+    const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_helper:not_now', 'sc3000_updates:later',
+      'sc3000_buy:continue', 'sc3000_helploop:close', 'sc3000_agent:keep', 'sc3000_agent:later'];
+    const dismissOthers = async () => {
+      for (const other of others) if (await shown(other)) await click(other).catch(() => {});
+    };
     const waitFor = async (handle, tries = 20) => {
-      for (let i = 0; i < tries; i++) { if (await shown(handle)) return true; await pause(500); }
+      for (let i = 0; i < tries; i++) {
+        if (await shown(handle)) return true;
+        await dismissOthers();
+        await pause(500);
+      }
       return false;
     };
     const click = async handle => {
