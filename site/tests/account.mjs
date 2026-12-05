@@ -72,7 +72,8 @@ async function session(locale) {
       return false;
     };
     // Only one parody holds the screen at a time: send the others away as a user would.
-    const others = ['sc3000_phone:skip', 'sc3000_credits:note:ok', 'sc3000_updates:later', 'sc3000_helper:not_now'];
+    const others = ['sc3000_phone:skip', 'sc3000_credits:note:ok', 'sc3000_updates:later', 'sc3000_helper:not_now',
+      'sc3000_buy:continue', 'sc3000_helploop:close', 'sc3000_agent:keep', 'sc3000_agent:later'];
     const dismissOthers = async () => {
       for (const other of others) if (await shown(other)) await click(other).catch(() => {});
     };
