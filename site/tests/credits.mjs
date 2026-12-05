@@ -120,18 +120,18 @@ async function session(locale) {
       await click('sc3000_credits:top_up:close');
     });
     await step('appearance pack', async () => {
+      // Since 0.55 the appearance dialog is taller: its search and library sit below a 900 px window's edge,
+      // so this step uses a taller window (as the dialog's own tests do) and restores it afterwards.
+      await page.setViewportSize({ width: 1600, height: 2000 });
+      await pause(1500);
       await call('ui.start', { command: 'appearance.assign' });
       assert(await waitFor('appearance:search'), 'the appearance dialog opened');
       await click('appearance:search');
       await call('ui.text', { text: de ? 'Brass' : 'Brass' });
       await pause(800);
       assert(await waitFor('sc3000_credits:pack:Brass - Polished'), 'the Brass swatch has its PRO tag');
-      // The library sits below the dialog's other rows, under a 900 px window's edge: this one shot uses a
-      // taller window so the tagged swatch is in it.
-      await page.setViewportSize({ width: 1600, height: 1400 });
-      await pause(1500);
       const [, seen] = await call('ui.at', { handle: 'sc3000_credits:pack:Brass - Polished' }).then(p => (Array.isArray(p) ? p : JSON.parse(p)));
-      assert(seen > 260 && seen < 1360, `the tagged swatch is in view for the screenshot (y ${seen})`);
+      assert(seen > 260 && seen < 1960, `the tagged swatch is in view for the screenshot (y ${seen})`);
       await shot('4-appearance-pack');
       await page.setViewportSize({ width: 1600, height: 900 });
       await pause(1500);
