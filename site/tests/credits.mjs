@@ -76,8 +76,9 @@ async function session(locale) {
       return false;
     };
     const click = async handle => {
-      // Cumulo and the update notice (later builds) may come by during a slow run: send them away first.
-      for (const away of ['sc3000_updates:later', 'sc3000_helper:not_now']) {
+      // Another parody (the phone joke, Cumulo, an update notice...) may come by during a slow run and take the
+      // click: send it away first. Its handle stays published under it, so waitFor alone does not see it.
+      for (const away of others) {
         if (away !== handle && await shown(away)) await click(away);
       }
       const point = await call('ui.at', { handle });
@@ -126,6 +127,7 @@ async function session(locale) {
       await run('solid.pattern.rectangular', { bodies: ['Plate'], dir1: [1, 0, 0], count1: 3, spacing1: 60, dir2: [0, 1, 0], count2: 2, spacing2: 40 });
       assert(await waitFor('sc3000_credits:note:ok'), 'the pattern note showed');
       await call('ui.camera', { fit: true }).catch(() => {});
+      await dismissOthers();
       await pause(800);
       await shot('2-pattern');
     });
