@@ -165,19 +165,24 @@ async function session(locale) {
       assert(await opens('sc3000_agent:subscribe', 'sc3000_agent:close'), 'subscription confirmation shown');
       await shot('9-subscribed');
       await close('sc3000_agent:close');
-      const say = async n => {
+      // A Send click a slow frame lost leaves the text in the box: click again until `landed` shows.
+      // An empty send does nothing, so a second click never sends twice.
+      const say = async (n, landed) => {
         await dismissOthers();
         await click('sc3000_agent:input');
         await call('ui.text', { text: de ? `Hilf mir mit Kugel ${n}` : `Help with sphere ${n}` });
-        await click('sc3000_agent:send');
+        for (let i = 0; i < 3; i++) {
+          if (await shown('sc3000_agent:send')) await click('sc3000_agent:send');
+          if (await waitFor(landed)) return true;
+        }
+        return false;
       };
-      for (let n = 1; n <= 4; n++) await say(n);
+      for (let n = 1; n <= 4; n++) assert(await say(n, `sc3000_agent:sent:${n}`), `message ${n} sent`);
       await shot('10-replies');
-      await say(5);
-      assert(await waitFor('sc3000_agent:later'), 'out-of-tokens notice shown');
+      assert(await say(5, 'sc3000_agent:later'), 'out-of-tokens notice shown');
       await shot('11-out-of-tokens');
       await close('sc3000_agent:later');
-      await say(6);
+      assert(await say(6, 'sc3000_agent:sent:5'), 'message 6 sent');
       assert(!(await shown('sc3000_agent:later')), 'meter refilled');
     });
     await step('design intact', async () => {
