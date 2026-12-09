@@ -98,8 +98,14 @@ async function session(locale) {
       await call('ui.click', { x, y });
       await page.waitForTimeout(500);
     };
-    // Our screenshots hide the Donate pill (Ray). The Discord pill stays: it opens Community Support.
-    await call('ui.prefs', { show_donate_button: false });
+    // SolidCraft 3000 has no Donate button (Ray): not on load, and not even when an old saved preference
+    // turns it on. The Discord pill stays: it opens Community Support.
+    const present = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(point => point != null, () => false), handle);
+    assert(!(await present('titlebar:kofi')), `${locale}: the Donate button must not show on load`);
+    await call('ui.prefs', { show_donate_button: true });
+    await page.waitForTimeout(500);
+    assert(!(await present('titlebar:kofi')), `${locale}: a saved Donate preference must not bring the button back`);
+    assert(await present('titlebar:discord'), `${locale}: the Discord pill (Community Support) shows`);
     // The daily "new SolidCraft 3000 is ready" popup takes the first click: spend it on empty space.
     await call('ui.click', { x: 800, y: 720 });
     await page.waitForTimeout(1500);
