@@ -115,9 +115,15 @@ async function session(locale) {
       const design = await call('document.inspect', {});
       return (typeof design === 'string' ? JSON.parse(design) : design).bodies || [];
     };
+    // A late notice's dismiss click also closes the ? menu, so each try reopens it before clicking the entry.
     const menuEntry = async (handle, expected) => {
-      if (!(await shown(handle))) assert(await opens('appbar:help', handle), 'the ? menu opened');
-      assert(await opens(handle, expected), `${handle} opened`);
+      for (let i = 0; i < 3; i++) {
+        if (!(await shown(handle))) assert(await opens('appbar:help', handle), 'the ? menu opened');
+        await dismissOthers();
+        if (await shown(handle)) await click(handle);
+        if (await waitFor(expected)) return;
+      }
+      assert.fail(`${handle} opened`);
     };
     // Start-page cards publish home:sample:<index>; home.rs opens a saved copy and queues Buy.
     const openSample = async () => {
