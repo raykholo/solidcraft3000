@@ -35,17 +35,23 @@ async function session(locale) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // A Rust panic is logged before the wasm trap that ends the app: kept to name the cause.
+    const panics = [];
+    page.on('console', message => { if (message.text().includes('panicked at')) panics.push(message.text().split('\n\nStack')[0]); });
+    // Once the app has trapped no request is answered: fail the step now instead of retrying.
+    const alive = () => assert(errors.length === 0, `the app stopped: ${panics[0] ?? errors[0]}`);
     await page.goto(url);
     await page.waitForFunction(() => window.solidcraft, null, { timeout: 120000 });
     await page.waitForTimeout(8000);
     const call = async (method, params) => {
+      alive();
       const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
       assert(!reply.error, `${method}: ${reply.error}`);
       return typeof reply.ok === 'string' ? (() => { try { return JSON.parse(reply.ok); } catch { return reply.ok; } })() : reply.ok;
     };
     // Our screenshots never show the Donate and Discord pills; view changes glide, so tests wait for them.
     await call('ui.prefs', { show_donate_button: false, show_discord_button: false });
-    const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    const shown = handle => (alive(), page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle));
     const at = async handle => { const p = await call('ui.at', { handle }); return Array.isArray(p) ? p : JSON.parse(p); };
     const others = ['sc3000_phone:skip', 'sc3000_account:nag:dismiss', 'sc3000_credits:note:ok',
       'sc3000_account:expired:not_now', 'sc3000_account:recovery:close', 'sc3000_helper:not_now', 'sc3000_updates:later'];
@@ -87,7 +93,7 @@ async function session(locale) {
     };
     const navShot = async name => {
       await dismissOthers();
-      const handles = await call('ui.handles', { prefix: 'sc3000_nav:' });
+      const handles = await call('ui.handles', { prefix: 'cat_nav:' });
       assert(handles.length > 0, 'navigator handles for the shot');
       const xs = handles.map(h => h.x), ys = handles.map(h => h.y);
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -100,8 +106,8 @@ async function session(locale) {
     const turnsTo = async (target, expected) => {
       await call('ui.camera', ISO);
       await settled();
-      assert(await waitFor(`sc3000_nav:${target}`), `${target} shown in the iso view`);
-      await click(`sc3000_nav:${target}`);
+      assert(await waitFor(`cat_nav:${target}`), `${target} shown in the iso view`);
+      await click(`cat_nav:${target}`);
       const cam = await settled();
       if (expected.yaw !== undefined) assert(close(cam.yaw, expected.yaw), `${target}: yaw ${cam.yaw}, expected ${expected.yaw}`);
       assert(close(cam.pitch, expected.pitch), `${target}: pitch ${cam.pitch}, expected ${expected.pitch}`);
@@ -115,8 +121,9 @@ async function session(locale) {
       await call('ui.key', { key: 'Escape' });
       await call('ui.camera', ISO);
       await settled();
-      assert(await waitFor('sc3000_tree:on'), 'the cat tree navigator is drawn');
-      assert(await shown('sc3000_tree:anchor:perch'), 'the perch anchor is published for the cat');
+      // The :on markers are counts, not ui.at handles; wait for a published face instead.
+      assert(await waitFor('cat_tree:face:front'), 'the cat tree navigator is drawn');
+      assert(await shown('cat_tree:anchor:perch'), 'the perch anchor is published for the cat');
     });
     for (const [target, expected] of TARGETS) {
       await step(`tree ${target}`, () => turnsTo(target, expected));
@@ -147,13 +154,13 @@ async function session(locale) {
       return { n: times.length, median: times[Math.floor(times.length / 2)], p95: times[Math.floor(times.length * 0.95)], max: times[times.length - 1] };
     };
     await step('cube is a navigator pick', async () => {
-      const [x, y] = await at('sc3000_nav:face:front');
+      const [x, y] = await at('cat_nav:face:front');
       await call('ui.click', { x, y, button: 'right' });
       await page.waitForTimeout(700);
       const item = `menu:ui.navigatorStyle:${de ? 'Würfel' : 'Cube'}`;
       assert(await waitFor(item), `${item} in the navigator menu`);
       await click(item);
-      assert(await waitFor('sc3000_cube:on'), 'the cube navigator is drawn');
+      assert(await waitFor('cat_cube:face:front'), 'the cube navigator is drawn');
     });
     for (const [target, expected] of TARGETS) {
       await step(`cube ${target}`, () => turnsTo(target, expected));
