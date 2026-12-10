@@ -227,6 +227,17 @@ jobs:
           server=$!
           npm run credits -- http://127.0.0.1:8765/ "$RUNNER_TEMP/credits-evidence"
           kill "$server"
+      # The view navigators: the cat tree by default and the cube; a click on a face, an edge or a corner turns
+      # the view there, shots at 100% and 200%, and the cube orbits as fast as the axes (EN and DE).
+      # Drop the branch condition when the cat edition goes into sc3000.
+      - name: The cat tree and cube navigators turn the view (EN and DE)
+        if: steps.release.outputs.skip != 'true' && inputs.branch == 'sc3000-cat'
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run navigator -- http://127.0.0.1:8765/ "$RUNNER_TEMP/navigator-evidence"
+          kill "$server"
       # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
       - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
@@ -251,6 +262,12 @@ jobs:
             npm run account -- http://127.0.0.1:8765/ "$RUNNER_TEMP/account-evidence" --quick
           fi
           kill "$server"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.release.outputs.skip != 'true'
+        with:
+          name: navigator-evidence
+          path: ${{ runner.temp }}/navigator-evidence
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:
