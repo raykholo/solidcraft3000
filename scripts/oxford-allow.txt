@@ -1,0 +1,18 @@
+# path<TAB>exact matched text<TAB>reason
+.github/workflows/pages.yml	conflict, sc3000 falls back to the live tag and keeps	Introductory phrase followed by a predicate with two verbs.
+.github/workflows/pages.yml	loop, and the agent never block and nothing	The list already has a serial comma; two predicates follow its last item.
+.github/workflows/pages.yml	it, nothing is installed or sent	Two alternatives for one predicate, following another clause.
+site/tests/README.md	counted, and a browser route aborts and counts	Two coordinated clauses; the second has two verbs.
+site/tests/README.md	Last, it clicks the parody line's link and checks	Introductory adverb followed by two verbs.
+site/tests/README.md	loop, and local agent in English and German	The list already has a serial comma; English and German are two languages.
+site/tests/account.mjs	directory, 'Pass the app URL and an	Function arguments followed by an instruction with two objects.
+site/tests/credits.mjs	run, the note and the	Two clauses; the second has two subjects (the note and the Top up page).
+site/tests/credits.mjs	directory, 'Pass the app URL and an	Function arguments followed by an instruction with two objects.
+site/tests/credits.mjs	open, 'the account page or its	Function arguments followed by a message with two alternatives.
+site/tests/helper.mjs	directory, 'Pass the app URL and an	Function arguments followed by an instruction with two objects.
+site/tests/helper.mjs	time, and Cumulo and the	Two clauses; the second has two subjects (Cumulo and the update).
+site/tests/helper.mjs	0, 'Cumulo or the	Function arguments followed by a message with two alternatives.
+site/tests/phone.mjs	directory, 'Pass the CI-built app URL and evidence	Function arguments followed by an instruction with two objects.
+site/tests/round5.mjs	parodies, using real time in English and German	A participial phrase containing two languages, not a list.
+site/tests/round5.mjs	directory, 'Pass the app URL and an	Function arguments followed by an instruction with two objects.
+site/tests/support.mjs	directory, 'Pass the app URL and an	Function arguments followed by an instruction with two objects.

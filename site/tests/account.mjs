@@ -1,7 +1,7 @@
 // The SolidCraft 3000 Cloud Account in the browser (EN and DE): it works, nothing leaves the page, the design
 // is never touched, and every step fails the run if it fails.
 // npm run account -- http://127.0.0.1:8765/ /absolute/path/to/evidence [--quick]
-// --quick (every build): sign in, the back-up note, privacy and the design. The timed pages (the sign-out, the
+// --quick (every build): sign in, the back-up note, privacy, and the design. The timed pages (the sign-out, the
 // wrong password and reset after it, the recovery report) are covered by the app's unit tests; without --quick
 // (inspect runs) they are reached here too, for review screenshots.
 // Drives the app through its control API. The sign-out (10-20 min of use) and the recovery report (30 min
@@ -143,7 +143,7 @@ async function session(locale) {
           await page.clock.fastForward(1000);
           if (s % 30 === 29 && await shown(until)) return true;
           if (await shown('sc3000_account:nag:dismiss')) await call('ui.key', { key: 'Escape' }).catch(() => {});
-          // The phone joke, a SolidCredits note, Cumulo and the update notice come by in this much time: send them away.
+          // The phone joke, a SolidCredits note, Cumulo, and the update notice come by in this much time: send them away.
           await dismissOthers();
         }
         return shown(until);
