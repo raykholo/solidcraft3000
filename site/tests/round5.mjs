@@ -49,6 +49,11 @@ async function session(locale) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // A Rust panic is logged before the wasm trap that ends the app: kept to name the cause.
+    const panics = [];
+    page.on('console', message => { if (message.text().includes('panicked at')) panics.push(message.text().split('\n\nStack')[0]); });
+    // Once the app has trapped no request is answered: fail the step now instead of retrying.
+    const alive = () => assert(errors.length === 0, `the app stopped: ${panics[0] ?? errors[0]}`);
     await page.goto(url);
     await page.waitForFunction(() => window.solidcraft, null, { timeout: 120000 });
     await page.waitForTimeout(8000);
@@ -60,6 +65,7 @@ async function session(locale) {
     armed = true;
     // A request the app never answers fails its step, naming the method, instead of hanging the run.
     const call = async (method, params) => {
+      alive();
       const reply = await page.evaluate(([m, p, ms]) => Promise.race([
         window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })),
         new Promise(done => setTimeout(() => done({ error: `no answer in ${ms / 1000} s` }), ms)),
@@ -68,10 +74,10 @@ async function session(locale) {
       return reply.ok;
     };
     const run = (command, params) => call('engine.execute', { command, params });
-    const shown = handle => page.evaluate(h => Promise.race([
+    const shown = handle => (alive(), page.evaluate(h => Promise.race([
       window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false),
       new Promise(done => setTimeout(() => done(false), 45000)),
-    ]), handle);
+    ]), handle));
     const click = async handle => {
       const point = await call('ui.at', { handle });
       const [x, y] = Array.isArray(point) ? point : JSON.parse(point);
