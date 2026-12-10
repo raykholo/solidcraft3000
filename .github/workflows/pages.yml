@@ -179,7 +179,12 @@ jobs:
         run: |
           free -h
           df -h . /mnt
-          /usr/bin/time -v trunk build --release --features sc3000 --public-url ./
+          # Upstream's default features minus usage-stats: a parody never reports to SolidCraft's analytics
+          # (no notice, no counting, no endpoint in the build).
+          features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["sc3000"]+[f for f in d if f!="usage-stats"]))')
+          echo "features: $features"
+          /usr/bin/time -v trunk build --release --no-default-features --features "$features" --public-url ./
+          if grep -rl 'metrics.solidcraft' ../../dist/web; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
       - name: Add the parody note
         if: steps.release.outputs.skip != 'true'
         run: |
