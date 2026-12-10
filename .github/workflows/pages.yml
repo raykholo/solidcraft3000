@@ -229,8 +229,9 @@ jobs:
           kill "$server"
       # The view navigators: the cat tree by default and the cube; a click on a face, an edge or a corner turns
       # the view there, shots at 100% and 200%, and the cube orbits as fast as the axes (EN and DE).
+      # Drop the branch condition when the cat edition goes into sc3000.
       - name: The cat tree and cube navigators turn the view (EN and DE)
-        if: steps.release.outputs.skip != 'true'
+        if: steps.release.outputs.skip != 'true' && inputs.branch == 'sc3000-cat'
         working-directory: site-repo/site/tests
         run: |
           python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
