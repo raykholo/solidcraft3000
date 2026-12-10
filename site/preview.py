@@ -4,7 +4,7 @@ import re, sys
 page = sys.argv[1]
 URL = "https://raykholo.github.io/solidcraft3000/"
 TITLE = "SolidCraft 3000: now 100% in the cloud"
-DESC = "A parody of cloud CAD: endless maintenance, an update stuck at 99%, surprise sync conflicts. The real SolidCraft runs underneath, in your browser."
+DESC = "A parody of cloud CAD: endless maintenance, an update stuck at 99%, and surprise sync conflicts. The real SolidCraft runs underneath, in your browser."
 IMG = URL + "og.png"
 ALT = "SolidCraft 3000, now 100% in the cloud: a parody running the real SolidCraft"
 tags = {

@@ -53,6 +53,12 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
     timeout-minutes: 330
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: site-repo
+      - name: Check site Oxford commas
+        run: python3 scripts/oxford-check.py
+        working-directory: site-repo
       - name: Find the latest SolidCraft release and the live site's
         id: release
         env:
@@ -139,6 +145,14 @@ jobs:
           fi
           echo "tag=$built_tag" >> "$GITHUB_OUTPUT"
           echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
+      - name: Check applied fork Oxford commas
+        if: steps.release.outputs.skip != 'true'
+        env:
+          BASE_REF: ${{ steps.apply.outputs.tag }}
+        run: |
+          if [ -f scripts/oxford-check.py ]; then
+            python3 scripts/oxford-check.py "$BASE_REF"
+          fi
       - uses: dtolnay/rust-toolchain@1.99.1
         if: steps.release.outputs.skip != 'true'
         with:
@@ -209,7 +223,7 @@ jobs:
           npm run support -- http://127.0.0.1:8765/ "$RUNNER_TEMP/support-evidence"
           kill "$server"
       # Pull-request builds use the live sc3000 branch, which gains these parodies only when the fork PR merges.
-      - name: Free Edition, the paywall, the help loop and the agent never block and nothing leaves the page (EN and DE)
+      - name: Free Edition, the paywall, the help loop, and the agent never block and nothing leaves the page (EN and DE)
         if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
         working-directory: site-repo/site/tests
         run: |
@@ -217,7 +231,7 @@ jobs:
           server=$!
           npm run round5 -- http://127.0.0.1:8765/ "$RUNNER_TEMP/round5-evidence"
           kill "$server"
-      # SolidCredits: priced features still run, the notes, Top up and the Appearance Pack tags show, Save is
+      # SolidCredits: priced features still run, the notes, Top up, and the Appearance Pack tags show, Save is
       # never blocked and nothing leaves the page (EN and DE).
       - name: SolidCredits never block and nothing leaves the page (EN and DE)
         if: steps.release.outputs.skip != 'true'
@@ -237,7 +251,7 @@ jobs:
           server=$!
           npm run helper -- http://127.0.0.1:8765/ "$RUNNER_TEMP/helper-evidence"
           kill "$server"
-      # The Cloud Account works, nothing leaves the page and the design is untouched (EN and DE). The timed
+      # The Cloud Account works, nothing leaves the page, and the design is untouched (EN and DE). The timed
       # pages (sign-out, reset, recovery) are the app's unit tests; inspect runs also reach them, for review.
       - name: Cloud Account works and nothing leaves the page (EN and DE)
         if: steps.release.outputs.skip != 'true'
