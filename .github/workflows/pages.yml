@@ -185,6 +185,13 @@ jobs:
         run: |
           bash packaging/sc3000-note.sh dist/web/index.html
           printf '%s' "${{ steps.apply.outputs.tag }}" > dist/web/sc3000-release.txt
+      # The built app, kept before the browser checks so a check that hangs can be rerun against it.
+      - uses: actions/upload-artifact@v4
+        if: steps.release.outputs.skip != 'true'
+        with:
+          name: web-dist
+          path: dist/web
+          retention-days: 7
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.release.outputs.skip != 'true'
         with:
