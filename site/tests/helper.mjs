@@ -1,5 +1,5 @@
 // SolidCraft 3000's Cumulo and insistent updates in the browser (EN and DE): Cumulo's tips and every level of the
-// update notice show, Later always closes it, Update now installs nothing, the design is untouched and nothing
+// update notice show, Later always closes it, Update now installs nothing, the design is untouched, and nothing
 // leaves the page. Advance the fake clock in one-second ticks with short rendering spans after each jump.
 // npm run helper -- http://127.0.0.1:8765/ /absolute/path/to/evidence
 // Drives the app through its control API. Every network API is blocked and counted, as in account.mjs.
