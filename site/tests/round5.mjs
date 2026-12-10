@@ -53,17 +53,25 @@ async function session(locale) {
     await page.waitForFunction(() => window.solidcraft, null, { timeout: 120000 });
     await page.waitForTimeout(8000);
     // Our screenshots never show the Donate and Discord pills: off in the app's preferences.
+    console.error(`${locale}: app loaded`);
     await page.evaluate(() => window.solidcraft.request('ui.prefs', { show_donate_button: false, show_discord_button: false }));
     await page.waitForTimeout(500);
     await page.evaluate(() => window.__arm());
     armed = true;
+    // A request the app never answers fails its step, naming the method, instead of hanging the run.
     const call = async (method, params) => {
-      const reply = await page.evaluate(([m, p]) => window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })), [method, params]);
+      const reply = await page.evaluate(([m, p, ms]) => Promise.race([
+        window.solidcraft.request(m, p).then(r => ({ ok: r }), e => ({ error: String(e) })),
+        new Promise(done => setTimeout(() => done({ error: `no answer in ${ms / 1000} s` }), ms)),
+      ]), [method, params, 45000]);
       assert(!reply.error, `${method}: ${reply.error}`);
       return reply.ok;
     };
     const run = (command, params) => call('engine.execute', { command, params });
-    const shown = handle => page.evaluate(h => window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false), handle);
+    const shown = handle => page.evaluate(h => Promise.race([
+      window.solidcraft.request('ui.at', { handle: h }).then(p => p != null, () => false),
+      new Promise(done => setTimeout(() => done(false), 45000)),
+    ]), handle);
     const click = async handle => {
       const point = await call('ui.at', { handle });
       const [x, y] = Array.isArray(point) ? point : JSON.parse(point);
@@ -108,8 +116,10 @@ async function session(locale) {
       await page.screenshot({ path: resolve(directory, `round5-${locale}-${name}.png`) });
     };
     const step = async (name, f) => {
+      console.error(`${locale}: ${name} ...`);
       try { await dismissOthers(); await f(); steps.push(name); }
       catch (error) { steps.push(`${name} FAILED: ${error.message}`); }
+      console.error(`${locale}: ${steps.at(-1)}`);
     };
     const bodies = async () => {
       const design = await call('document.inspect', {});
