@@ -148,6 +148,37 @@ async function session(locale) {
     await step('hello', async () => {
       assert(await advance('sc3000_helper:more', 80), 'Cumulo came within 80 s of use');
       await shot('1-hello');
+      // These are the full painted bubble/toast rectangles published by the app, not
+      // button bounds: separated buttons alone cannot prove the cards do not overlap.
+      // The browser control API must expose those registry entries through ui.rect
+      // as [left, top, width, height], in the same coordinates as ui.at.
+      const rect = async handle => {
+        const reply = await call('ui.rect', { handle });
+        const r = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        assert(Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)
+          && r[2] > 0 && r[3] > 0, `${handle}: expected [left, top, width, height]`);
+        return r;
+      };
+      const bubble = await rect('sc3000_helper');
+      const consent = await rect('toast:usage_stats');
+      const [bx, by, bw, bh] = bubble;
+      const [cx, cy, cw, ch] = consent;
+      assert(bx + bw <= cx || cx + cw <= bx || by + bh <= cy || cy + ch <= by,
+        `Cumulo and consent must not overlap: ${JSON.stringify({ bubble, consent })}`);
+      const point = async handle => {
+        const reply = await call('ui.at', { handle });
+        const p = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        assert(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite), `${handle}: expected a point`);
+        return p;
+      };
+      const [, openY] = await point('sc3000_helper:more');
+      // Button 0 is Accept; button 1 is Accept All. Use the ordinary user action.
+      await click('toast:usage_stats:button:0');
+      await shot('1b-consent-closed');
+      assert(!(await shown('toast:usage_stats:button:0'))
+        && !(await shown('toast:usage_stats:button:1')), 'Accept closed the consent box');
+      const [, closedY] = await point('sc3000_helper:more');
+      assert(closedY > openY, `Cumulo moved down toward the corner: ${openY} -> ${closedY}`);
       await click('sc3000_helper:more');
       await shot('2-tell-me-more');
       await click('sc3000_helper:not_now');
