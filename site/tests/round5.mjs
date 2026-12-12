@@ -90,7 +90,10 @@ async function session(locale) {
       'sc3000_account:expired:not_now', 'sc3000_account:recovery:close',
       'sc3000_helper:not_now', 'sc3000_updates:later'];
     const dismissOthers = async () => {
-      for (const handle of others) if (await shown(handle)) await click(handle);
+      for (const handle of others) if (await shown(handle)) {
+        console.error(`${locale}: sending away ${handle}`);
+        await click(handle);
+      }
     };
     const waitFor = async (handle, present = true) => {
       for (let i = 0; i < 20; i++) {
@@ -131,15 +134,30 @@ async function session(locale) {
       const design = await call('document.inspect', {});
       return (typeof design === 'string' ? JSON.parse(design) : design).bodies || [];
     };
-    // A late notice's dismiss click also closes the ? menu, so each try reopens it before clicking the entry.
+    // Any click outside the ? menu closes it, a notice's dismiss click included. So notices are sent away
+    // before ? is clicked, never while waiting for the menu; a closed menu is reopened, not waited on.
     const menuEntry = async (handle, expected) => {
-      for (let i = 0; i < 3; i++) {
-        if (!(await shown(handle))) assert(await opens('appbar:help', handle), 'the ? menu opened');
+      let listed = false;
+      for (let attempt = 0; attempt < 8; attempt++) {
         await dismissOthers();
-        if (await shown(handle)) await click(handle);
+        // ? toggles: click it only while the menu is closed.
+        if (!(await shown(handle)) && await shown('appbar:help')) await click('appbar:help');
+        let open = await shown(handle);
+        for (let i = 0; !open && i < 4; i++) {
+          await page.waitForTimeout(500);
+          open = await shown(handle);
+        }
+        if (!open) continue;
+        listed = true;
+        await click(handle);
         if (await waitFor(expected)) return;
       }
-      assert.fail(`${handle} opened`);
+      // For the evidence: what was on screen, before anything else is sent away.
+      const missed = resolve(directory, `round5-${locale}-missed-${handle.replace(/[^a-z0-9_]/gi, '-')}`);
+      const handles = await call('ui.handles', { prefix: '' }).catch(error => String(error));
+      writeFileSync(`${missed}.json`, JSON.stringify({ handle, expected, listed, handles }, null, 2));
+      await page.screenshot({ path: `${missed}.png` }).catch(() => {});
+      assert.fail(listed ? `${handle} opened` : 'the ? menu opened');
     };
     // Start-page cards publish home:sample:<index>; home.rs opens a saved copy and queues Buy.
     const openSample = async () => {
