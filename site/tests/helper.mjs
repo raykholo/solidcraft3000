@@ -14,7 +14,8 @@ assert(url && directory, 'Pass the app URL and an evidence directory');
 mkdirSync(directory, { recursive: true });
 const results = [];
 
-async function session(locale) {
+async function session(locale, install = false) {
+  const caseName = `${locale}-${install ? "install" : "later"}`;
   const de = locale.startsWith('de');
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   const steps = [];
@@ -89,7 +90,7 @@ async function session(locale) {
     // On the fake clock the page draws a frame only as the clock moves, and Cumulo keeps asking for frames
     // while it floats: pump one frame at a time, with a bounded screenshot timeout.
     const shot = async name => timed(name, async () => {
-      const path = resolve(directory, `helper-${locale}-${name}.png`);
+      const path = resolve(directory, `helper-${caseName}-${name}.png`);
       if (!faked) await page.screenshot({ path });
       else {
         let taken = false;
@@ -148,6 +149,50 @@ async function session(locale) {
     await step('hello', async () => {
       assert(await advance('sc3000_helper:more', 80), 'Cumulo came within 80 s of use');
       await shot('1-hello');
+      // These are the full painted bubble/toast rectangles published by the app, not
+      // button bounds: separated buttons alone cannot prove the cards do not overlap.
+      // The browser control API must expose those registry entries through ui.rect
+      // as [left, top, width, height], in the same coordinates as ui.at.
+      const rect = async handle => {
+        const reply = await call('ui.rect', { handle });
+        const r = typeof reply === 'string' ? JSON.parse(reply) : reply;
+        assert(Array.isArray(r) && r.length === 4 && r.every(Number.isFinite)
+          && r[2] > 0 && r[3] > 0, `${handle}: expected [left, top, width, height]`);
+        return r;
+      };
+      const bubble = await rect('sc3000_helper');
+      const rawConsent = await call('ui.rect', { handle: 'toast:usage_stats' });
+      const consent = typeof rawConsent === 'string' ? JSON.parse(rawConsent) : rawConsent;
+      // The published site deliberately builds without usage-stats. Keep the stacking
+      // checks for builds that include consent, and check absence in the site build.
+      const inspectionReply = await call("ui.inspect", {});
+      const inspection = typeof inspectionReply === "string" ? JSON.parse(inspectionReply) : inspectionReply;
+      assert.equal(typeof inspection.usage_stats_enabled, "boolean", "Inspect reports the consent build feature");
+      if (inspection.usage_stats_enabled) {
+        await rect('toast:usage_stats');
+        const [bx, by, bw, bh] = bubble;
+        const [cx, cy, cw, ch] = consent;
+        assert(bx + bw <= cx || cx + cw <= bx || by + bh <= cy || cy + ch <= by,
+          `Cumulo and consent must not overlap: ${JSON.stringify({ bubble, consent })}`);
+        const point = async handle => {
+          const reply = await call('ui.at', { handle });
+          const p = typeof reply === 'string' ? JSON.parse(reply) : reply;
+          assert(Array.isArray(p) && p.length === 2 && p.every(Number.isFinite), `${handle}: expected a point`);
+          return p;
+        };
+        const [, openY] = await point('sc3000_helper:more');
+        // Button 0 is Accept; button 1 is Accept All. Use the ordinary user action.
+        await click('toast:usage_stats:button:0');
+        await shot('1b-consent-closed');
+        assert(!(await shown('toast:usage_stats:button:0'))
+          && !(await shown('toast:usage_stats:button:1')), 'Accept closed the consent box');
+        const [, closedY] = await point('sc3000_helper:more');
+        assert(closedY > openY, `Cumulo moved down toward the corner: ${openY} -> ${closedY}`);
+      } else {
+        assert.equal(consent, null, 'No consent rectangle without usage-stats');
+        assert(!(await shown('toast:usage_stats:button:0'))
+          && !(await shown('toast:usage_stats:button:1')), 'No consent controls without usage-stats');
+      }
       await click('sc3000_helper:more');
       await shot('2-tell-me-more');
       await click('sc3000_helper:not_now');
@@ -164,24 +209,33 @@ async function session(locale) {
       await shot('3-extrude-tip');
       await click('sc3000_helper:break');
     });
+    // Commands queued a tip; Take a break expires while checking the update levels.
+    // Dismiss returning Cumulo so its exclusive admission does not pause the update clock.
+    others.push('sc3000_helper:break');
     await step('every level of the update', async () => {
       for (let level = 1; level <= 5; level++) {
         await timed(`update level ${level}`, async () => {
           assert(await advance('sc3000_updates:later', 320), `update notice ${level} came`);
           await shot(`4-update-level-${level}`);
+          if (install && level === 5) return;
           await click('sc3000_updates:later');
           assert(!(await shown('sc3000_updates:later')), `Later closed level ${level}`);
         });
       }
     });
-    await step('update now', async () => {
-      assert(await advance('sc3000_updates:now', 320), 'the update notice came again');
+    await step(install ? 'update now' : 'last Later stays closed', async () => {
+      if (!install) {
+        assert(!(await advance('sc3000_updates:now', 1000)), 'No update after the last Later');
+        return;
+      }
+      assert(await shown('sc3000_updates:now'), 'the last level offers Update now');
       await click('sc3000_updates:now');
       await pause(1500);
       await shot('5-installing');
       assert(await advance('sc3000_updates:close', 10), 'the update installed');
       await shot('6-installed');
       await click('sc3000_updates:close');
+      assert(!(await advance('sc3000_updates:now', 1000)), 'No update after installing');
     });
     await step('design intact', async () => {
       const names = await bodies();
@@ -190,10 +244,10 @@ async function session(locale) {
     });
     const audit = await page.evaluate(() => ({ ...window.__helperAudit }));
     const result = { locale, steps, network: audit.network, opened: audit.opened, errors };
-    writeFileSync(resolve(directory, `helper-${locale}.json`), JSON.stringify(result, null, 2));
+    writeFileSync(resolve(directory, `helper-${caseName}.json`), JSON.stringify(result, null, 2));
     assert.equal(audit.network, 0, 'Cumulo or the updates called a network API');
     assert.deepEqual(audit.opened, [], 'Cumulo or the updates opened a page');
-    assert.deepEqual(steps.filter(s => s.includes('FAILED')), [], `${locale}: every step works (helper-${locale}.json)`);
+    assert.deepEqual(steps.filter(s => s.includes('FAILED')), [], `${locale}: every step works (helper-${caseName}.json)`);
     assert.deepEqual(errors, [], `${locale}: browser errors`);
     return result;
   } finally {
@@ -203,4 +257,6 @@ async function session(locale) {
 
 results.push(await session('en-US'));
 results.push(await session('de-DE'));
+results.push(await session('en-US', true));
+results.push(await session('de-DE', true));
 console.log(JSON.stringify(results, null, 2));
