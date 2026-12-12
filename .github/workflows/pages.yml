@@ -43,7 +43,8 @@ env:
   # SolidCraft releases not to build, space-separated tags, for a release whose web app is broken
   # (as 0.48.0 and 0.48.1 were: a blank page, https://github.com/tangency-labs/solidcraft/issues/21584,
   # fixed in 0.49.0). The newest release not listed here is built instead. Empty: build the newest.
-  HELD_RELEASES: ""
+  # 0.62.0: the sc3000 branch does not apply to it yet (a conflict in context_menu.rs); held until it is ported.
+  HELD_RELEASES: "v0.62.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
@@ -225,6 +226,8 @@ jobs:
         with:
           node-version: 22
       - name: Community Support opens in the page and nothing leaves it (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
@@ -236,6 +239,8 @@ jobs:
           kill "$server"
       # Pull-request builds use the live sc3000 branch, which gains these parodies only when the fork PR merges.
       - name: Free Edition, the paywall, the help loop, and the agent never block and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
         working-directory: site-repo/site/tests
         run: |
@@ -246,6 +251,8 @@ jobs:
       # SolidCredits: priced features still run, the notes, Top up, and the Appearance Pack tags show, Save is
       # never blocked and nothing leaves the page (EN and DE).
       - name: SolidCredits never block and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
@@ -256,6 +263,8 @@ jobs:
       # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
       - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
         working-directory: site-repo/site/tests
         run: |
@@ -266,6 +275,8 @@ jobs:
       # The Cloud Account works, nothing leaves the page, and the design is untouched (EN and DE). The timed
       # pages (sign-out, reset, recovery) are the app's unit tests; inspect runs also reach them, for review.
       - name: Cloud Account works and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
