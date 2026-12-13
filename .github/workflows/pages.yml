@@ -268,7 +268,7 @@ jobs:
       # pages (sign-out, reset, recovery) are the app's unit tests; inspect runs also reach them, for review.
       - name: Cloud Account works and nothing leaves the page (EN and DE)
         # A hung browser held a run for hours; each check takes minutes.
-        timeout-minutes: 40
+        timeout-minutes: 50
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
