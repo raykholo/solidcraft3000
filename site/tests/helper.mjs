@@ -93,16 +93,21 @@ async function session(locale, install = false) {
       const path = resolve(directory, `helper-${caseName}-${name}.png`);
       if (!faked) await page.screenshot({ path });
       else {
-        let taken = false;
-        // Handle rejection immediately while pumping, and rethrow it after the pump stops.
-        let failure;
-        const taking = page.screenshot({ path, timeout: 30000 }).then(
-          () => { taken = true; },
-          error => { failure = error; taken = true; },
-        );
-        while (!taken) await page.clock.runFor(16);
-        await taking;
-        if (failure) throw failure;
+        // A shot usually takes about 18 s on the runner; a slow runner gets one longer second try.
+        for (const timeout of [30000, 90000]) {
+          let taken = false;
+          // Handle rejection immediately while pumping, and rethrow it after the pump stops.
+          let failure;
+          const taking = page.screenshot({ path, timeout }).then(
+            () => { taken = true; },
+            error => { failure = error; taken = true; },
+          );
+          while (!taken) await page.clock.runFor(16);
+          await taking;
+          if (!failure) break;
+          if (timeout === 90000 || !/Timeout/.test(failure.message)) throw failure;
+          console.error(`[helper ${locale}] ${name}: screenshot timed out after 30 s, trying once more`);
+        }
       }
       steps.push(name);
     });
