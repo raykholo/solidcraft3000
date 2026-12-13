@@ -44,7 +44,8 @@ env:
   # (as 0.48.0 and 0.48.1 were: a blank page, https://github.com/tangency-labs/solidcraft/issues/21584,
   # fixed in 0.49.0). The newest release not listed here is built instead. Empty: build the newest.
   # 0.62.0: the sc3000 branch does not apply to it yet (a conflict in context_menu.rs); held until it is ported.
-  HELD_RELEASES: "v0.62.0"
+  # 0.63.0: the sc3000 branch does not apply to it yet (the first commit conflicts); held until it is ported.
+  HELD_RELEASES: "v0.62.0 v0.63.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
