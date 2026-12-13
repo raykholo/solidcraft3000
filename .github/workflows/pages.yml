@@ -264,16 +264,6 @@ jobs:
           kill "$server"
       # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
-      - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
-        # A hung browser held a run for hours. Each language takes about 66 min (five update levels plus the 15-min Later wait), so EN and DE need about 135.
-        timeout-minutes: 150
-        if: steps.release.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
-        working-directory: site-repo/site/tests
-        run: |
-          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
-          server=$!
-          npm run helper -- http://127.0.0.1:8765/ "$RUNNER_TEMP/helper-evidence"
-          kill "$server"
       # The Cloud Account works, nothing leaves the page, and the design is untouched (EN and DE). The timed
       # pages (sign-out, reset, recovery) are the app's unit tests; inspect runs also reach them, for review.
       - name: Cloud Account works and nothing leaves the page (EN and DE)
@@ -299,12 +289,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:
-          name: helper-evidence
-          path: ${{ runner.temp }}/helper-evidence
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.release.outputs.skip != 'true'
-        with:
           name: credits-evidence
           path: ${{ runner.temp }}/credits-evidence
           if-no-files-found: ignore
@@ -326,6 +310,50 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         with:
           path: dist/web
+
+
+  # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent,
+  # and the design is untouched. About an hour of fake-clock use per language, so inspect runs only, with EN
+  # and DE on two runners at once against the app the build job uploaded.
+  helper:
+    needs: build
+    if: needs.build.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [en-US, de-DE]
+    name: Cumulo and the updates never block and nothing leaves the page (${{ matrix.locale }})
+    # A hung browser once held a run for hours; one language took up to 2 h 15 min on a slow runner.
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: site-repo
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cumulo and the updates (${{ matrix.locale }})
+        working-directory: site-repo/site/tests
+        env:
+          HELPER_LOCALE: ${{ matrix.locale }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run helper -- http://127.0.0.1:8765/ "$RUNNER_TEMP/helper-evidence"
+          kill "$server"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: helper-evidence-${{ matrix.locale }}
+          path: ${{ runner.temp }}/helper-evidence
+          if-no-files-found: ignore
 
   deploy:
     needs: build

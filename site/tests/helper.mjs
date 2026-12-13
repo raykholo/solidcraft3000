@@ -260,8 +260,9 @@ async function session(locale, install = false) {
   }
 }
 
-results.push(await session('en-US'));
-results.push(await session('de-DE'));
-results.push(await session('en-US', true));
-results.push(await session('de-DE', true));
+// HELPER_LOCALE picks one language, so inspect runs can check EN and DE on two runners at once.
+const only = process.env.HELPER_LOCALE;
+for (const [locale, install] of [['en-US', false], ['de-DE', false], ['en-US', true], ['de-DE', true]]) {
+  if (!only || only === locale) results.push(await session(locale, install));
+}
 console.log(JSON.stringify(results, null, 2));
