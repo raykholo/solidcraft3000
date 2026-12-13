@@ -43,7 +43,9 @@ env:
   # SolidCraft releases not to build, space-separated tags, for a release whose web app is broken
   # (as 0.48.0 and 0.48.1 were: a blank page, https://github.com/tangency-labs/solidcraft/issues/21584,
   # fixed in 0.49.0). The newest release not listed here is built instead. Empty: build the newest.
-  HELD_RELEASES: ""
+  # 0.62.0: the sc3000 branch does not apply to it yet (a conflict in context_menu.rs); held until it is ported.
+  # 0.63.0: the sc3000 branch does not apply to it yet (the first commit conflicts); held until it is ported.
+  HELD_RELEASES: "v0.62.0 v0.63.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
@@ -51,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip: ${{ steps.release.outputs.skip }}
-    timeout-minutes: 330
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -159,6 +161,19 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         if: steps.release.outputs.skip != 'true'
+      # The release wasm build peaks late (link and wasm-opt); twice the hosted runner was lost there
+      # ("lost communication with the server"), the sign of a starved machine. More swap gives it room.
+      - name: Give the runner 16 GB of swap
+        # Before the tests too: a test build without swap lost its runner (run 48995632931).
+        if: steps.release.outputs.skip != 'true'
+        run: |
+          sudo swapoff -a
+          sudo rm -f /swapfile /mnt/swapfile
+          sudo fallocate -l 16G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
       - name: Test SolidCraft 3000 with the feature enabled
         if: steps.release.outputs.skip != 'true'
         run: |
@@ -171,18 +186,6 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           curl -sSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" | tar -xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # The release wasm build peaks late (link and wasm-opt); twice the hosted runner was lost there
-      # ("lost communication with the server"), the sign of a starved machine. More swap gives it room.
-      - name: Give the runner 16 GB of swap
-        if: steps.release.outputs.skip != 'true'
-        run: |
-          sudo swapoff -a
-          sudo rm -f /swapfile /mnt/swapfile
-          sudo fallocate -l 16G /mnt/swapfile
-          sudo chmod 600 /mnt/swapfile
-          sudo mkswap /mnt/swapfile
-          sudo swapon /mnt/swapfile
-          free -h
       - name: Build the web app with SolidCraft 3000 on
         if: steps.release.outputs.skip != 'true'
         working-directory: apps/solidcraft-web
@@ -225,6 +228,8 @@ jobs:
         with:
           node-version: 22
       - name: Community Support opens in the page and nothing leaves it (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
@@ -236,6 +241,8 @@ jobs:
           kill "$server"
       # Pull-request builds use the live sc3000 branch, which gains these parodies only when the fork PR merges.
       - name: Free Edition, the paywall, the help loop, and the agent never block and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
         working-directory: site-repo/site/tests
         run: |
@@ -246,6 +253,8 @@ jobs:
       # SolidCredits: priced features still run, the notes, Top up, and the Appearance Pack tags show, Save is
       # never blocked and nothing leaves the page (EN and DE).
       - name: SolidCredits never block and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 40
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
@@ -255,17 +264,11 @@ jobs:
           kill "$server"
       # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
-      - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
-        if: steps.release.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
-        working-directory: site-repo/site/tests
-        run: |
-          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
-          server=$!
-          npm run helper -- http://127.0.0.1:8765/ "$RUNNER_TEMP/helper-evidence"
-          kill "$server"
       # The Cloud Account works, nothing leaves the page, and the design is untouched (EN and DE). The timed
       # pages (sign-out, reset, recovery) are the app's unit tests; inspect runs also reach them, for review.
       - name: Cloud Account works and nothing leaves the page (EN and DE)
+        # A hung browser held a run for hours; each check takes minutes.
+        timeout-minutes: 50
         if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
@@ -282,12 +285,6 @@ jobs:
         with:
           name: round5-evidence
           path: ${{ runner.temp }}/round5-evidence
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.release.outputs.skip != 'true'
-        with:
-          name: helper-evidence
-          path: ${{ runner.temp }}/helper-evidence
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
@@ -313,6 +310,50 @@ jobs:
         if: steps.release.outputs.skip != 'true'
         with:
           path: dist/web
+
+
+  # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent,
+  # and the design is untouched. About an hour of fake-clock use per language, so inspect runs only, with EN
+  # and DE on two runners at once against the app the build job uploaded.
+  helper:
+    needs: build
+    if: needs.build.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        locale: [en-US, de-DE]
+    name: Cumulo and the updates never block and nothing leaves the page (${{ matrix.locale }})
+    # A hung browser once held a run for hours; one language took up to 2 h 15 min on a slow runner.
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: site-repo
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist/web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Cumulo and the updates (${{ matrix.locale }})
+        working-directory: site-repo/site/tests
+        env:
+          HELPER_LOCALE: ${{ matrix.locale }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run helper -- http://127.0.0.1:8765/ "$RUNNER_TEMP/helper-evidence"
+          kill "$server"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: helper-evidence-${{ matrix.locale }}
+          path: ${{ runner.temp }}/helper-evidence
+          if-no-files-found: ignore
 
   deploy:
     needs: build

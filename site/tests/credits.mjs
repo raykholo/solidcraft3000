@@ -132,7 +132,21 @@ async function session(locale) {
       await shot('2-pattern');
     });
     await step('top up', async () => {
-      assert(await opens('sc3000_credits:note:top_up', 'sc3000_credits:top_up:close'), 'the Top up page opened');
+      // The pattern's note can be gone by now (run 49107423154: no note in the 2-pattern shot, so Top up had
+      // nothing to click). Then run the priced pattern once more to bring the note back, and say why.
+      let opened = await opens('sc3000_credits:note:top_up', 'sc3000_credits:top_up:close');
+      if (!opened) {
+        const why = await shown('sc3000_credits:note:top_up') ? 'Top up was clicked three times and its page did not open'
+          : 'the SolidCredits note had closed before Top up';
+        await page.screenshot({ path: resolve(directory, `credits-${locale}-3-top-up-missed.png`) });
+        console.log(`${locale}: top up, trying once more: ${why}`);
+        steps.push(`top up retried: ${why}`);
+        await dismissOthers();
+        await run('solid.pattern.rectangular', { bodies: ['Plate'], dir1: [1, 0, 0], count1: 2, spacing1: 60, dir2: [0, 1, 0], count2: 1, spacing2: 40 });
+        assert(await waitFor('sc3000_credits:note:top_up'), `the note came back for a second try (${why})`);
+        opened = await opens('sc3000_credits:note:top_up', 'sc3000_credits:top_up:close');
+      }
+      assert(opened, 'the Top up page opened');
       await shot('3-top-up');
       await click('sc3000_credits:top_up:close');
     });
