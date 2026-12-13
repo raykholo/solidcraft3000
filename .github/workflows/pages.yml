@@ -264,7 +264,7 @@ jobs:
       # Cumulo and the insistent updates: every level shows, Later always closes it, nothing is installed or sent
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
       - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
-        # A hung browser held a run for hours. EN alone takes about 26 min (five update levels at 4 min each), so EN and DE need about an hour.
+        # A hung browser held a run for hours. Each language takes about 66 min (five update levels plus the 15-min Later wait), so EN and DE need about 135.
         timeout-minutes: 150
         if: steps.release.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
         working-directory: site-repo/site/tests
