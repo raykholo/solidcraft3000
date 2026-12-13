@@ -21,6 +21,7 @@ const results = [];
 async function session(locale) {
   const de = locale.startsWith('de');
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
+  current = browser;
   const steps = [];
   try {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 1600, height: 900 }, locale });
@@ -190,6 +191,22 @@ async function session(locale) {
   }
 }
 
-results.push(await session('en-US'));
-results.push(await session('de-DE'));
+// A session on the runner's software renderer now and then stops answering with no error (run 49123293983:
+// German, after the backup note, until the step's 40 minutes ran out). Bound each session and try a stuck one
+// once more in a new browser, saying so; a failed check inside a session still fails at once.
+let current = null;
+const limit = (promise, minutes, what) => Promise.race([promise, new Promise((_, reject) =>
+  setTimeout(() => reject(new Error(`${what} did not finish in ${minutes} minutes`)), minutes * 60_000).unref())]);
+const bounded = async locale => {
+  try { return await limit(session(locale), 15, `the ${locale} account session`); } catch (error) {
+    if (!/did not finish/.test(error.message)) throw error;
+    console.log(`${error.message}; trying it once more in a new browser`);
+    await current?.close().catch(() => {});
+    return { ...(await limit(session(locale), 15, `the ${locale} account session, second try`)), retried: true };
+  }
+};
+results.push(await bounded('en-US'));
+results.push(await bounded('de-DE'));
 console.log(JSON.stringify(results, null, 2));
+// A stopped first try would otherwise keep the process alive.
+process.exit(0);
