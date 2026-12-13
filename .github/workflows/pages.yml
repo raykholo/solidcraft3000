@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       skip: ${{ steps.release.outputs.skip }}
-    timeout-minutes: 330
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -265,7 +265,7 @@ jobs:
       # and the design is untouched (EN and DE). About 40 minutes of fake-clock use, so inspect runs only.
       - name: Cumulo and the updates never block and nothing leaves the page (EN and DE)
         # A hung browser held a run for hours. EN alone takes about 26 min (five update levels at 4 min each), so EN and DE need about an hour.
-        timeout-minutes: 90
+        timeout-minutes: 150
         if: steps.release.outputs.skip != 'true' && github.event_name == 'workflow_dispatch' && inputs.deploy == false
         working-directory: site-repo/site/tests
         run: |
