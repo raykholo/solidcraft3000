@@ -11,11 +11,22 @@ source, running in your browser.
 
 Phone number verification gag requested by: **oursland** (cadmpeg).
 
-It follows SolidCraft's public releases: every day `.github/workflows/pages.yml` checks for a new
-[SolidCraft release](https://github.com/tangency-labs/solidcraft/releases), applies the SolidCraft 3000 change (the
-`sc3000` branch of [raykholo/solidcraft](https://github.com/raykholo/solidcraft/tree/sc3000), a default-off `sc3000`
-feature) on top of it, and rebuilds the site. The release it runs is in
-[sc3000-release.txt](https://raykholo.github.io/solidcraft3000/sc3000-release.txt).
+[`edition.env`](edition.env) names the [SolidCraft release](https://github.com/tangency-labs/solidcraft/releases)
+the site is built on, and the branch of [raykholo/solidcraft](https://github.com/raykholo/solidcraft) with the
+SolidCraft 3000 change, a default-off `sc3000` feature. It's the only file to edit for a newer SolidCraft.
+`.github/workflows/pages.yml` builds that release, checks it in a browser, and publishes it. The release the site runs
+now is in [sc3000-release.txt](https://raykholo.github.io/solidcraft3000/sc3000-release.txt).
+
+With `FOLLOW_NEWER_RELEASES=yes` in that file, the daily run tries each new public release by itself. When the change
+doesn't merge onto one, the site stays on the release named there.
+
+SolidCraft's code is under the MIT License or the Apache License 2.0; its name, logo, and icons are under the
+SolidCraft Brand License. The site carries those texts and the notices of everything it's built from:
+[NOTICE](https://raykholo.github.io/solidcraft3000/licenses/NOTICE),
+[LICENSE-MIT](https://raykholo.github.io/solidcraft3000/licenses/LICENSE-MIT),
+[LICENSE-APACHE](https://raykholo.github.io/solidcraft3000/licenses/LICENSE-APACHE),
+[LICENSE-BRAND](https://raykholo.github.io/solidcraft3000/licenses/LICENSE-BRAND), and
+[THIRD-PARTY-LICENSES.txt](https://raykholo.github.io/solidcraft3000/licenses/THIRD-PARTY-LICENSES.txt).
 
 The Pages workflow checks this repository's text before fetching the app. Run
 `python3 scripts/oxford-check.py` locally for the same check. It scans tracked UTF-8

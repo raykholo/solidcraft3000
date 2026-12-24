@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "page": "node page.mjs",
     "phone": "node phone.mjs",
     "support": "node support.mjs",
     "account": "node account.mjs",

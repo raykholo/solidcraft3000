@@ -123,6 +123,31 @@ async function session(locale) {
       await shot('1-extrude');
       await click('sc3000_credits:note:ok');
     });
+    // A feature made in its dialog has a price too, and its note comes once.
+    await step('extrude dialog', async () => {
+      const parse = reply => (typeof reply === 'string' ? JSON.parse(reply) : reply);
+      await run('sketch.create', { plane: 'XY', name: 'Side' });
+      await run('sketch.rectangle.two_point', { p0: [-60, 0], p1: [-40, 20] });
+      await run('sketch.finish', {});
+      assert(!(await shown('sc3000_credits:note')), 'a sketch is free');
+      const before = JSON.stringify(await call('document.revision', {}));
+      await call('ui.start', { command: 'solid.extrude', params: { sketch: 'Side' } });
+      assert(await waitFor('dialog:ok'), 'the Extrude dialog opened');
+      await click('dialog:ok');
+      for (let i = 0; i < 40 && await shown('dialog:ok'); i++) await pause(500);
+      assert(!(await shown('dialog:ok')), 'OK closed the Extrude dialog');
+      assert.notEqual(JSON.stringify(await call('document.revision', {})), before, 'OK made the extrude');
+      assert(await waitFor('sc3000_credits:note:ok'), 'the price note showed after OK');
+      const notes = parse(await call('ui.handles', { prefix: 'sc3000_credits:note' })).filter(h => h.name === 'sc3000_credits:note');
+      assert.equal(notes.length, 1, 'one price note at a time');
+      await shot('1b-extrude-dialog');
+      await click('sc3000_credits:note:ok');
+      // A second charge for the same extrude would bring a second note.
+      for (let i = 0; i < 10; i++) {
+        assert(!(await shown('sc3000_credits:note')), 'the price note came a second time');
+        await pause(500);
+      }
+    });
     await step('pattern', async () => {
       await run('solid.pattern.rectangular', { bodies: ['Plate'], dir1: [1, 0, 0], count1: 3, spacing1: 60, dir2: [0, 1, 0], count2: 2, spacing2: 40 });
       assert(await waitFor('sc3000_credits:note:ok'), 'the pattern note showed');

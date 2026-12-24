@@ -23,3 +23,12 @@ its control API, so it needs no OCR. Screenshots and `support-audit.json` go to 
 uploads them as the `support-evidence` artifact.
 
 `round5.mjs` (`npm run round5 -- URL EVIDENCE_DIR`) checks the Free Edition watermark, opening paywall, help loop, and local agent in English and German, with screenshots and a network audit.
+
+`page.mjs` (`npm run page -- URL EVIDENCE_DIR`) checks the page around the app in English and German. The splash line
+and the progress bar with its percentage are there during the download and gone after the start. At 700 px and 420 px
+width, the watermark, the bottom strip, and the parody note stay clear of each other and of the buttons. Give it
+`--usage-notice` for a build with SolidCraft's `usage-stats` feature: Accept All and the x then each have to close the
+usage notice. The published site is built without that feature, and without the flag the notice must not show.
+
+`credits.mjs` (`npm run credits -- URL EVIDENCE_DIR`) also makes an extrude in its dialog: one price note after OK.
+`round5.mjs` also turns the view with Ctrl+7 and Ctrl+1 while the opening paywall is up.

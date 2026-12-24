@@ -1,9 +1,10 @@
 name: Pages
 
-# Builds SolidCraft 3000 on the latest public SolidCraft release and publishes it to Pages.
-# Daily: cherry-pick sc3000's release/branch merge-base..tip onto the newest release.
-# On conflict, sc3000 falls back to the live tag and keeps building; one issue tracks the needed rebase.
-# Other branches, or a failed/unavailable fallback, fail red. A clean latest-release apply closes the issue.
+# Builds SolidCraft 3000, checks it in a browser, and publishes it to Pages.
+# edition.env names what is built: the SolidCraft release, the fork's branch, and its commit. Nothing else does.
+# With FOLLOW_NEWER_RELEASES=no there, that release is built as it is. With "yes", the edition is merged onto the
+# newest public release; on a conflict the build falls back to the release in edition.env, and one issue tracks the port.
+# Another branch, or a failed fallback, fails red. A clean merge closes the issue.
 on:
   push:
     branches: [main]
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       force:
-        description: "Rebuild even if the live site already has the latest release"
+        description: "Rebuild even if the live site already has this release"
         type: boolean
         default: false
       deploy:
@@ -23,9 +24,9 @@ on:
         type: boolean
         default: true
       branch:
-        description: "raykholo/solidcraft branch to apply (try a rebased branch before it becomes sc3000)"
+        description: "Try another raykholo/solidcraft branch (empty: the commit in edition.env)"
         type: string
-        default: sc3000
+        default: ""
 
 permissions:
   contents: read
@@ -40,12 +41,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # SolidCraft releases not to build, space-separated tags, for a release whose web app is broken
-  # (as 0.48.0 and 0.48.1 were: a blank page, https://github.com/tangency-labs/solidcraft/issues/21584,
-  # fixed in 0.49.0). The newest release not listed here is built instead. Empty: build the newest.
-  # 0.62.0: the sc3000 branch does not apply to it yet (a conflict in context_menu.rs); held until it is ported.
-  # 0.63.0: the sc3000 branch does not apply to it yet (the first commit conflicts); held until it is ported.
-  HELD_RELEASES: "v0.62.0 v0.63.0"
   TRUNK_VERSION: v0.21.14
 
 jobs:
@@ -61,23 +56,27 @@ jobs:
       - name: Check site Oxford commas
         run: python3 scripts/oxford-check.py
         working-directory: site-repo
-      - name: Find the latest SolidCraft release and the live site's
+      - name: Read edition.env and choose the SolidCraft release
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=""
-          for candidate in $(gh release list -R tangency-labs/solidcraft --exclude-drafts --exclude-pre-releases --limit 30 --json tagName -q '.[].tagName'); do
-            case " $HELD_RELEASES " in
-              *" $candidate "*) echo "held: $candidate" ;;
-              *) tag=$candidate; break ;;
-            esac
-          done
-          [ -n "$tag" ] || { echo "::error::every recent SolidCraft release is held"; exit 1; }
+          grep -E '^[A-Z_]+=' site-repo/edition.env >> "$GITHUB_ENV"
+          . site-repo/edition.env
+          tag=$SOLIDCRAFT_RELEASE
+          if [ "$FOLLOW_NEWER_RELEASES" = yes ]; then
+            for candidate in $(gh release list -R tangency-labs/solidcraft --exclude-drafts --exclude-pre-releases --limit 30 --json tagName -q '.[].tagName'); do
+              case ",$HELD_RELEASES," in
+                *",$candidate,"*) echo "held: $candidate" ;;
+                # Never one older than the release the edition stands on.
+                *) tag=$(printf '%s\n' "$tag" "$candidate" | sort -V | tail -n 1); break ;;
+              esac
+            done
+          fi
           live=$(curl -fsSL "https://raykholo.github.io/solidcraft3000/sc3000-release.txt" 2>/dev/null || true)
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "live=$live" >> "$GITHUB_OUTPUT"
-          echo "latest $tag, live ${live:-none}"
+          echo "building $tag, live ${live:-none}"
           if [ "$live" = "$tag" ] && [ "${{ github.event_name }}" = schedule ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           elif [ "$live" = "$tag" ] && [ "${{ inputs.force }}" != true ] && [ "${{ github.event_name }}" = workflow_dispatch ]; then
@@ -89,64 +88,67 @@ jobs:
           repository: tangency-labs/solidcraft
           ref: ${{ steps.release.outputs.tag }}
           fetch-depth: 0
-      - name: Apply SolidCraft 3000 to the release
+      - name: Put SolidCraft 3000 on the release
         id: apply
         if: steps.release.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag }}
           LIVE: ${{ steps.release.outputs.live }}
-          BRANCH: ${{ inputs.branch || 'sc3000' }}
+          # Empty: the commit in edition.env.
+          BRANCH: ${{ inputs.branch }}
         run: |
-          git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-sc3000}"
-          branch_tip=$(git rev-parse FETCH_HEAD)
+          git fetch -q https://github.com/raykholo/solidcraft.git "${BRANCH:-$FORK_COMMIT}"
+          tip=$(git rev-parse FETCH_HEAD)
+          git fetch -q origin "refs/tags/$SOLIDCRAFT_RELEASE:refs/tags/$SOLIDCRAFT_RELEASE"
+          if [ -z "$BRANCH" ] && ! git merge-base --is-ancestor "refs/tags/$SOLIDCRAFT_RELEASE" "$tip"; then
+            echo "::error title=edition.env does not fit together::commit $FORK_COMMIT is not based on $SOLIDCRAFT_RELEASE"
+            exit 1
+          fi
+          # The fork merges each release it moves to, so its commits can't be cherry-picked one by one: merge its tip.
+          # Onto the release it already contains, this is a fast-forward to exactly that commit.
+          apply() {
+            git checkout -q --detach "refs/tags/$1" || return 1
+            git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com merge -q --no-edit "$tip" && return 0
+            git merge --abort || true
+            return 1
+          }
           built_tag=$TAG
-          fallback=false
           failed=false
-          base=$(git merge-base "$TAG" "$branch_tip")
-          if ! git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com cherry-pick "$base..$branch_tip"; then
-            git cherry-pick --abort || true
+          if ! apply "$TAG"; then
             failed=true
-            if [ "$BRANCH" = sc3000 ] && [ -n "$LIVE" ] && [ "$LIVE" != "$TAG" ]; then
-              if git fetch origin "refs/tags/$LIVE:refs/tags/$LIVE" &&
-                 git checkout --detach "refs/tags/$LIVE" &&
-                 base=$(git merge-base "refs/tags/$LIVE" "$branch_tip") &&
-                 git -c user.name=sc3000 -c user.email=sc3000@users.noreply.github.com cherry-pick "$base..$branch_tip"; then
-                built_tag=$LIVE
-                fallback=true
-                failed=false
-                echo "::warning::SolidCraft 3000 does not apply to $TAG; building on live release $LIVE"
-              else
-                git cherry-pick --abort || true
-              fi
+            if [ -z "$BRANCH" ] && [ "$TAG" != "$SOLIDCRAFT_RELEASE" ] && apply "$SOLIDCRAFT_RELEASE"; then
+              built_tag=$SOLIDCRAFT_RELEASE
+              failed=false
+              echo "::warning::SolidCraft 3000 does not merge onto $TAG; building on $SOLIDCRAFT_RELEASE"
             fi
             # One issue for the whole outage, including successful fallback builds.
-            if [ "$BRANCH" = sc3000 ] && [ "${{ github.event_name }}" != pull_request ]; then
+            if [ -z "$BRANCH" ] && [ "${{ github.event_name }}" != pull_request ]; then
               run="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-              body="The site keeps building on ${LIVE:-its previous release} until sc3000 is rebased onto $TAG. Run: $run"
+              body="The site keeps building on $SOLIDCRAFT_RELEASE until the edition is ported to $TAG and edition.env names it. Run: $run"
               if [ "$failed" = true ]; then
-                body="$body This run could not build the fallback either; the deployed site remains unchanged."
+                body="$body This run could not build that release either; the deployed site (${LIVE:-none}) remains unchanged."
               fi
               open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCraft 3000 does not apply\" in:title" --json number -q '.[0].number')
               if [ -n "$open" ]; then
                 gh issue edit "$open" -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" --body "$body" || true
-                gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "Still needs a rebase onto $TAG. $body" || true
+                gh issue comment "$open" -R "$GITHUB_REPOSITORY" --body "Still needs a port to $TAG. $body" || true
               else
                 gh issue create -R "$GITHUB_REPOSITORY" --title "SolidCraft 3000 does not apply to $TAG" --body "$body" || true
               fi
             fi
-          elif [ "$BRANCH" = sc3000 ] && [ "${{ github.event_name }}" != pull_request ]; then
+          elif [ -z "$BRANCH" ] && [ "${{ github.event_name }}" != pull_request ]; then
             open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"SolidCraft 3000 does not apply\" in:title" --json number -q '.[0].number')
             if [ -n "$open" ]; then
-              gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "sc3000 now applies cleanly to SolidCraft $TAG." || true
+              gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "The edition now builds on SolidCraft $TAG." || true
             fi
           fi
           if [ "$failed" = true ]; then
-            echo "::error title=SolidCraft 3000 does not apply to $TAG::rebase raykholo/solidcraft's sc3000 branch onto $TAG"
+            echo "::error title=SolidCraft 3000 does not apply to $TAG::port the edition to $TAG in raykholo/solidcraft; edition.env then names the new commit"
             exit 1
           fi
+          echo "building $built_tag with the edition's commit $tip"
           echo "tag=$built_tag" >> "$GITHUB_OUTPUT"
-          echo "fallback=$fallback" >> "$GITHUB_OUTPUT"
       - name: Check applied fork Oxford commas
         if: steps.release.outputs.skip != 'true'
         env:
@@ -197,16 +199,21 @@ jobs:
           free -h
           df -h . /mnt
           # Upstream's default features minus usage-stats: a parody never reports to SolidCraft's analytics
-          # (no notice, no counting, no endpoint in the build).
+          # (no counting, and no endpoint in the build). That leaves out the parody's own usage notice too; to show it,
+          # keep usage-stats here and give the page check below --usage-notice.
           features=$(python3 -c 'import tomllib; d=tomllib.load(open("Cargo.toml","rb"))["features"]["default"]; print(",".join(["sc3000"]+[f for f in d if f!="usage-stats"]))')
           echo "features: $features"
           /usr/bin/time -v trunk build --release --no-default-features --features "$features" --public-url ./
           if grep -rl 'metrics.solidcraft' ../../dist/web; then echo "::error::the build still contains SolidCraft's usage statistics endpoint"; exit 1; fi
-      - name: Add the parody note
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.release.outputs.skip != 'true'
-        run: |
-          bash packaging/sc3000-note.sh dist/web/index.html
-          printf '%s' "${{ steps.apply.outputs.tag }}" > dist/web/sc3000-release.txt
+        with:
+          path: site-repo
+      # The page's name, splash line, and parody note (the fork's packaging/sc3000-note.sh), this site's link
+      # preview, and the licenses. Then the files are listed again, so the loading bar can show a percentage.
+      - name: Make the page SolidCraft 3000's own
+        if: steps.release.outputs.skip != 'true'
+        run: bash site-repo/site/finish.sh dist/web "${{ steps.apply.outputs.tag }}"
       # The built app, kept before the browser checks so a check that hangs can be rerun against it.
       - uses: actions/upload-artifact@v4
         if: steps.release.outputs.skip != 'true'
@@ -214,15 +221,6 @@ jobs:
           name: web-dist
           path: dist/web
           retention-days: 7
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.release.outputs.skip != 'true'
-        with:
-          path: site-repo
-      - name: SolidCraft 3000's own title and link preview
-        if: steps.release.outputs.skip != 'true'
-        run: |
-          cp site-repo/site/og.png dist/web/og.png
-          python3 site-repo/site/preview.py dist/web/index.html
       - uses: actions/setup-node@v4
         if: steps.release.outputs.skip != 'true'
         with:
@@ -239,11 +237,21 @@ jobs:
           server=$!
           npm run support -- http://127.0.0.1:8765/ "$RUNNER_TEMP/support-evidence"
           kill "$server"
-      # Pull-request builds use the live sc3000 branch, which gains these parodies only when the fork PR merges.
+      # The page itself: the splash line and the progress bar while it loads, and nothing on top of anything else in a
+      # narrow window (EN and DE).
+      - name: The loading page comes and goes, and the parody's parts stay clear of each other (EN and DE)
+        timeout-minutes: 40
+        if: steps.release.outputs.skip != 'true'
+        working-directory: site-repo/site/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
+          server=$!
+          npm run page -- http://127.0.0.1:8765/ "$RUNNER_TEMP/page-evidence"
+          kill "$server"
       - name: Free Edition, the paywall, the help loop, and the agent never block and nothing leaves the page (EN and DE)
         # A hung browser held a run for hours; each check takes minutes.
         timeout-minutes: 40
-        if: steps.release.outputs.skip != 'true' && github.event_name != 'pull_request'
+        if: steps.release.outputs.skip != 'true'
         working-directory: site-repo/site/tests
         run: |
           python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/dist/web" > /dev/null 2>&1 &
@@ -280,6 +288,12 @@ jobs:
             npm run account -- http://127.0.0.1:8765/ "$RUNNER_TEMP/account-evidence" --quick
           fi
           kill "$server"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.release.outputs.skip != 'true'
+        with:
+          name: page-evidence
+          path: ${{ runner.temp }}/page-evidence
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always() && steps.release.outputs.skip != 'true'
         with:

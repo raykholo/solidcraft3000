@@ -184,6 +184,36 @@ async function session(locale) {
       await openSample();
       await close('sc3000_buy:continue', 'sc3000_buy:buy');
     });
+    // The paywall opens by itself, so it leaves the keyboard to the view.
+    await step('view shortcuts behind the paywall', async () => {
+      await openSample();
+      const view = async () => {
+        const camera = await call('ui.camera', {});
+        const { yaw, pitch } = typeof camera === 'string' ? JSON.parse(camera) : camera;
+        return [yaw, pitch];
+      };
+      const same = (a, b) => a.every((value, i) => Math.abs(value - b[i]) < 1e-3);
+      // Ctrl and a number turn the view, with a short animation: wait until it stands still.
+      const press = async key => {
+        await call('ui.key', { key, ctrl: true });
+        await page.waitForTimeout(1000);
+        let last = await view();
+        for (let i = 0; i < 20; i++) {
+          await page.waitForTimeout(250);
+          const now = await view();
+          if (same(now, last)) return now;
+          last = now;
+        }
+        return last;
+      };
+      const isometric = await press('7');
+      const front = await press('1');
+      assert(await shown('sc3000_buy:buy'), 'the paywall is still open');
+      assert(!same(front, isometric), `Ctrl+7 and Ctrl+1 turned the view behind the paywall: ${JSON.stringify({ isometric, front })}`);
+      assert(same(await press('7'), isometric), 'Ctrl+7 turned it back');
+      assert(await shown('sc3000_buy:buy'), 'the shortcuts did not close the paywall');
+      await close('sc3000_buy:continue', 'sc3000_buy:buy');
+    });
     await step('help loop', async () => {
       await menuEntry('sc3000_helploop:open', 'sc3000_helploop:forum');
       await shot('4-help-center');

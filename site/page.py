@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make a built SolidCraft 3000 page ready for this site, or stop and say what is wrong with it.
+"""Make a built SolidCraft 3000 page ready for this site. A page that is not as expected stops the build.
 
 page.py before <site>    everything packaging/sc3000-note.sh changes is in the page exactly once
 page.py preview <site>   that script did its work; then this site's own link preview goes in
