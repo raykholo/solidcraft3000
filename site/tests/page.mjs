@@ -209,18 +209,15 @@ async function session(locale) {
           const { left, top, right, bottom } = document.getElementById('sc3000-note').getBoundingClientRect();
           return { left, top, right, bottom };
         });
-        // The app gives the watermark's center only. It ends 16 px from the view's right edge and 80 px above its
-        // bottom edge (crates/ui-egui/src/sc3000_round5.rs), so those two edges give the rest.
-        const [x, y] = await call('ui.at', { handle: 'sc3000_watermark' });
-        const [left, top, viewWidth, viewHeight] = (await call('ui.inspect', {})).viewport;
-        const right = left + viewWidth - 16, base = top + viewHeight - 80;
-        const watermark = { left: 2 * x - right, top: 2 * y - base, right, bottom: base };
+        const [left, top] = await call('ui.at', { handle: 'sc3000_watermark:top_left' });
+        const [right, base] = await call('ui.at', { handle: 'sc3000_watermark:bottom_right' });
+        const watermark = { left, top, right, bottom: base };
         const buttons = (await call('ui.handles', { prefix: '' }))
-          .filter(({ name }) => BUTTONS.test(name) && name !== 'sc3000_watermark');
+          .filter(({ name }) => BUTTONS.test(name) && !name.startsWith('sc3000_watermark'));
         writeFileSync(resolve(directory, `page-${locale}-width-${width}.json`),
           JSON.stringify({ strip: bottom, note, watermark, buttons }, null, 2));
-        assert(watermark.left < x && watermark.top < y && watermark.bottom - watermark.top < 60,
-          `the watermark's place no longer follows from its center: ${JSON.stringify(watermark)}`);
+        assert(watermark.right > watermark.left && watermark.bottom > watermark.top && watermark.left >= 0 && watermark.right <= width,
+          `the watermark is in the window: ${JSON.stringify(watermark)}`);
         // Without them the comparison below would pass and prove nothing.
         assert(buttons.some(({ name }) => /^(history:|timeline)/.test(name)), 'the History bar has its buttons');
         assert(buttons.some(({ name }) => name.startsWith('nav:')), 'the view has its buttons');
