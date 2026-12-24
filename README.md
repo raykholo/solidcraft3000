@@ -28,6 +28,9 @@ SolidCraft Brand License. The site carries those texts and the notices of everyt
 [LICENSE-BRAND](https://raykholo.github.io/solidcraft3000/licenses/LICENSE-BRAND), and
 [THIRD-PARTY-LICENSES.txt](https://raykholo.github.io/solidcraft3000/licenses/THIRD-PARTY-LICENSES.txt).
 
+`site/finish.sh` turns the built app into the site, and `site/test_page.py` tests that with made-up pages:
+`python3 -m unittest discover -s site -p 'test_*.py'`. The workflow runs those tests first.
+
 The Pages workflow checks this repository's text before fetching the app. Run
 `python3 scripts/oxford-check.py` locally for the same check. It scans tracked UTF-8
 files throughout the repository; review heuristic matches before adding an exact
