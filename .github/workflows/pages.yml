@@ -56,6 +56,9 @@ jobs:
       - name: Check site Oxford commas
         run: python3 scripts/oxford-check.py
         working-directory: site-repo
+      - name: Test the scripts that finish the page
+        run: python3 -m unittest discover -s site -p 'test_*.py'
+        working-directory: site-repo
       - name: Read edition.env and choose the SolidCraft release
         id: release
         env:

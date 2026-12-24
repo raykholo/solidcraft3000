@@ -21,7 +21,14 @@ const results = [];
 const parsed = reply => (typeof reply === 'string' ? JSON.parse(reply) : reply);
 // Rectangles are { left, top, right, bottom } in CSS pixels, which are the app's points at its normal zoom.
 const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-const holds = (r, p) => p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
+// The app gives each button's center only. The smallest are 20 px across, so a center up to 8 px outside a
+// rectangle still belongs to a button that reaches into it.
+const REACH = 8;
+const reaches = (r, p, by) => p.x > r.left - by && p.x < r.right + by && p.y > r.top - by && p.y < r.bottom + by;
+// The names the app gives what can be clicked in the view and along its edges: the History bar's controls (history:)
+// and steps (timeline:, timeline-folder:, ...), the view's own buttons, the panels a small window folds away, the
+// notices, the open dialog, and the parody's own.
+const BUTTONS = /^(history:|timeline|nav:|view:|view_angles:|small_window:|browser:|toast:|dialog:|sc3000)/;
 
 async function session(locale) {
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
@@ -73,8 +80,11 @@ async function session(locale) {
       for (let i = 0; i < tries; i++) { if (await f()) return; await pause(500); }
       assert.fail(what);
     };
-    // The strip's height, as the app tells the page.
-    const strip = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sc3000-strip')) || 0);
+    // The strip's height, as the app tells the page. The app sets it as it draws, and a request makes it draw.
+    const strip = async () => {
+      await shown('sc3000_watermark');
+      return page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sc3000-strip')) || 0);
+    };
     const started = async () => {
       await page.waitForFunction(() => window.solidcraft && !document.getElementById('solidcraft_loading'), null, { timeout: 180000 })
         .catch(async () => {
@@ -141,23 +151,36 @@ async function session(locale) {
     };
     await step(usageNotice ? 'Accept All and the x close the usage notice' : 'no usage notice in this build', async () => {
       await settle();
-      const accept = 'toast:usage_stats:button:1', close = 'toast:usage_stats:close';
+      // The x is the only part of this notice whose place the app gives (crates/ui-egui/src/notice_host.rs), so it
+      // also says whether the notice shows.
+      const close = 'toast:usage_stats:close';
+      const showing = () => shown(close);
       if (!usageNotice) {
-        assert(!(await shown(accept)) && !(await shown(close)), 'the usage notice shows; run this check with --usage-notice');
+        assert(!(await showing()), 'the usage notice shows; run this check with --usage-notice');
         return;
       }
-      for (const [handle, name] of [[accept, 'Accept All'], [close, 'the x']]) {
-        await until(`the usage notice shows before ${name}`, () => shown(handle));
-        await shot(handle === accept ? '3-usage-notice' : '4-usage-notice-again');
-        await click(handle);
-        await until(`${name} closed the usage notice`, async () => !(await shown(accept)) && !(await shown(close)));
-        if (handle === accept) {
-          // It comes back every run.
-          await page.reload();
-          await started();
-          await settle();
-        }
+      await until('the usage notice shows', showing);
+      await shot('3-usage-notice');
+      // Accept All is the notice's last button, in its bottom right corner under the x. Go down from the x in steps
+      // shorter than a button is high. Only a button closes the notice: its text takes no clicks.
+      const [x, y] = await call('ui.at', { handle: close });
+      let clicks = 0;
+      for (let down = 24; down <= 240 && await showing(); down += 12, clicks++) {
+        await call('ui.move', { x: x - 14, y: y + down });
+        await pause(300);
+        await call('ui.click', { x: x - 14, y: y + down });
+        await pause(700);
       }
+      assert(!(await showing()), `Accept All closed the usage notice (${clicks} clicks below its x)`);
+      await shot('3b-accepted');
+      // It comes back every run.
+      await page.reload();
+      await started();
+      await settle();
+      await until('the usage notice is back after a reload', showing);
+      await shot('4-usage-notice-again');
+      await click(close);
+      await until('the x closed the usage notice', async () => !(await showing()));
     });
 
     await step('a design with the watermark and the strip', async () => {
@@ -193,20 +216,26 @@ async function session(locale) {
         const right = left + viewWidth - 16, base = top + viewHeight - 80;
         const watermark = { left: 2 * x - right, top: 2 * y - base, right, bottom: base };
         const buttons = (await call('ui.handles', { prefix: '' }))
-          .filter(({ name }) => /^(history:|nav:|toast:|dialog:|sc3000)/.test(name) && !/^sc3000_watermark/.test(name));
+          .filter(({ name }) => BUTTONS.test(name) && name !== 'sc3000_watermark');
         writeFileSync(resolve(directory, `page-${locale}-width-${width}.json`),
           JSON.stringify({ strip: bottom, note, watermark, buttons }, null, 2));
         assert(watermark.left < x && watermark.top < y && watermark.bottom - watermark.top < 60,
           `the watermark's place no longer follows from its center: ${JSON.stringify(watermark)}`);
+        // Without them the comparison below would pass and prove nothing.
+        assert(buttons.some(({ name }) => /^(history:|timeline)/.test(name)), 'the History bar has its buttons');
+        assert(buttons.some(({ name }) => name.startsWith('nav:')), 'the view has its buttons');
         assert(note.left >= 0 && note.right <= width, `the note fits the window: ${JSON.stringify(note)}`);
         assert(!overlap(note, bottom), 'the note and the strip overlap');
         assert(!overlap(watermark, bottom), 'the watermark and the strip overlap');
         assert(!overlap(note, watermark), 'the note and the watermark overlap');
-        // The strip has a button of its own. Only the other two are held against the buttons.
-        for (const [what, rect] of [['note', note], ['watermark', watermark]]) {
-          const under = buttons.filter(button => holds(rect, button)).map(button => button.name);
-          assert.deepEqual(under, [], `buttons under the ${what}`);
+        // The app docks the strip right below the last bar, so there only a center inside it counts. The strip's own
+        // Dismiss has no name, so it isn't in the list. All three are looked at before the step fails.
+        const under = {};
+        for (const [what, rect, by] of [['note', note, REACH], ['watermark', watermark, REACH], ['strip', bottom, 0]]) {
+          const names = buttons.filter(button => reaches(rect, button, by)).map(button => button.name);
+          if (names.length) under[what] = names;
         }
+        assert.deepEqual(under, {}, `buttons are covered: ${JSON.stringify(under)}`);
       });
     }
     const result = { locale, steps, errors };
