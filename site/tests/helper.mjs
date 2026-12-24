@@ -156,7 +156,8 @@ async function session(locale, install = false) {
       await shot('1-hello');
       // A build with SolidCraft's usage-stats feature has the usage notice in the same corner. The published
       // site is built without that feature, so there this only checks that no such notice shows.
-      if (await shown('toast:usage_stats:button:0')) {
+      // The app gives the place of this notice's x only, not of its two buttons.
+      if (await shown('toast:usage_stats:close')) {
         // The full painted cards need ui.rect ([left, top, width, height]), which not every build's control API
         // has: buttons that stand apart do not prove that the cards do.
         const rect = handle => page.evaluate(h => window.solidcraft.request('ui.rect', { handle: h }).then(
@@ -170,11 +171,9 @@ async function session(locale, install = false) {
           assert(bx + bw <= cx || cx + cw <= bx || by + bh <= cy || cy + ch <= by,
             `Cumulo covers the usage notice: ${JSON.stringify({ bubble, consent })}`);
         } else steps.push('cards not compared: no ui.rect in this build');
-        // Button 0 is Accept; button 1 is Accept All. Use the ordinary user action.
-        await click('toast:usage_stats:button:0');
+        await click('toast:usage_stats:close');
         await shot('1b-consent-closed');
-        assert(!(await shown('toast:usage_stats:button:0'))
-          && !(await shown('toast:usage_stats:button:1')), 'Accept closed the usage notice');
+        assert(!(await shown('toast:usage_stats:close')), 'the x closed the usage notice');
       } else steps.push('no usage notice in this build');
       await click('sc3000_helper:more');
       await shot('2-tell-me-more');

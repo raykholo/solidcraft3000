@@ -28,7 +28,7 @@ uploads them as the `support-evidence` artifact.
 and the progress bar with its percentage are there during the download and gone after the start. At 700 px and 420 px
 width, the watermark, the bottom strip, and the parody note stay clear of each other and of the buttons. Give it
 `--usage-notice` for a build with SolidCraft's `usage-stats` feature: Accept All and the x then each have to close the
-usage notice. The published site is built without that feature, and without the flag the notice must not show.
+usage notice. The app names only the x, so the check finds Accept All by clicking down the notice's right side. The published site is built without that feature, and without the flag the notice must not show.
 
 `credits.mjs` (`npm run credits -- URL EVIDENCE_DIR`) also makes an extrude in its dialog: one price note after OK.
 `round5.mjs` also turns the view with Ctrl+7 and Ctrl+1 while the opening paywall is up.
