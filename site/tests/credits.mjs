@@ -143,7 +143,7 @@ async function session(locale) {
       await shot('1b-extrude-dialog');
       await click('sc3000_credits:note:ok');
       // The click on OK can wait several slow frames for its turn. Nothing else is clicked: a note that comes
-      // back stays, and is found here or below.
+      // back is still there for the check below.
       for (let i = 0; i < 40 && await shown('sc3000_credits:note'); i++) await pause(250);
       // A second charge for the same extrude would bring a second note.
       for (let i = 0; i < 10; i++) {
