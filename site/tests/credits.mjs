@@ -88,6 +88,12 @@ async function session(locale) {
       await call('ui.click', { x, y });
       await pause(700);
     };
+    // OK takes a moment on a slow machine: wait for the note to close, so the next one seen is a new one.
+    const closeNote = async () => {
+      await click('sc3000_credits:note:ok');
+      for (let i = 0; i < 40 && await shown('sc3000_credits:note'); i++) await pause(250);
+      assert(!(await shown('sc3000_credits:note')), 'OK closed the price note');
+    };
     // Click again until what it opens shows, up to three times (as in account.mjs).
     const opens = async (handle, expected) => {
       for (let i = 0; i < 3; i++) {
@@ -121,7 +127,7 @@ async function session(locale) {
       await call('ui.camera', { fit: true }).catch(() => {});
       await pause(800);
       await shot('1-extrude');
-      await click('sc3000_credits:note:ok');
+      await closeNote();
     });
     // A feature made in its dialog has a price too, and its note comes once.
     await step('extrude dialog', async () => {
@@ -141,10 +147,9 @@ async function session(locale) {
       const notes = parse(await call('ui.handles', { prefix: 'sc3000_credits:note' })).filter(h => h.name === 'sc3000_credits:note');
       assert.equal(notes.length, 1, 'one price note at a time');
       await shot('1b-extrude-dialog');
-      await click('sc3000_credits:note:ok');
+      await closeNote();
       // The click on OK can wait several slow frames for its turn. Nothing else is clicked: a note that comes
       // back is still there for the check below.
-      for (let i = 0; i < 40 && await shown('sc3000_credits:note'); i++) await pause(250);
       // A second charge for the same extrude would bring a second note.
       for (let i = 0; i < 10; i++) {
         assert(!(await shown('sc3000_credits:note')), 'the price note came a second time');
@@ -199,7 +204,7 @@ async function session(locale) {
       await run('appearance.assign', { bodies: ['Plate'], appearance: 'Brass - Polished' });
       assert(await waitFor('sc3000_credits:note:ok'), 'the Appearance Pack note showed');
       await shot('5-appearance-note');
-      await click('sc3000_credits:note:ok');
+      await closeNote();
     });
     await step('account balance', async () => {
       // Click until the account page or its sign-in form shows, up to three times: a click can be lost on CI.
