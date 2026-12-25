@@ -142,6 +142,9 @@ async function session(locale) {
       assert.equal(notes.length, 1, 'one price note at a time');
       await shot('1b-extrude-dialog');
       await click('sc3000_credits:note:ok');
+      // The click on OK can wait several slow frames for its turn. Nothing else is clicked: a note that comes
+      // back stays, and is found here or below.
+      for (let i = 0; i < 40 && await shown('sc3000_credits:note'); i++) await pause(250);
       // A second charge for the same extrude would bring a second note.
       for (let i = 0; i < 10; i++) {
         assert(!(await shown('sc3000_credits:note')), 'the price note came a second time');
